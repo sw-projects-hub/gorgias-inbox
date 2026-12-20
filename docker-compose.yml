@@ -1,0 +1,15 @@
+name: gorgias-inbox
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: helpdesk
+      POSTGRES_PASSWORD: helpdesk
+      POSTGRES_DB: helpdesk
+    ports:
+      - "5433:5432"
+    volumes:
+      - helpdesk-pg:/var/lib/postgresql/data
+volumes:
+  helpdesk-pg:

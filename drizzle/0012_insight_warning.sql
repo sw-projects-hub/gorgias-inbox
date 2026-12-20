@@ -1,0 +1,1 @@
+ALTER TABLE "conversation_insights" ADD COLUMN "warning" text;
