@@ -49,6 +49,8 @@ import { aiDraft, removeTag, sendMessage, setStarred, setStatus, setUnread, tran
 import { AgentDot, PersonAvatar, PriorityIcon, TagPill, UnreadIcon } from "./bits";
 import { getKeptUnread, setKeptUnread, subscribeKeptUnread } from "@/lib/inbox/kept-unread";
 import { Attachments } from "./attachments";
+import { BotNoteCard } from "./bot-note-card";
+import { parseBotNote } from "@/lib/inbox/bot-note";
 import { CommentControls } from "./comment-visibility";
 import { AssignMenu, PriorityMenu, SnoozeMenu, TagMenu, useRun } from "./action-menus";
 
@@ -556,6 +558,8 @@ function TranslateBar({ conversationId, pending }: { conversationId: string; pen
 const textOf = (m: Msg) => (m.body === "(празно съобщение)" && m.attachments.length ? "" : m.body);
 
 function NoteCard({ m }: { m: Msg }) {
+  const bot = parseBotNote(m.body);
+  if (bot?.reply) return <BotNoteCard conversationId={m.conversationId} note={bot} at={m.createdAt} />;
   return (
     <div className="ml-auto max-w-[85%] rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
       <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-amber-800">

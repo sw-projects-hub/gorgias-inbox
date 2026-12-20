@@ -160,7 +160,7 @@ const LINES_SPLIT = "- address1: street + number (or a courier office / locker w
 const LINES_ONE =
   "- The courier integration IGNORES address2: everything the courier needs must be in address1 — street, number, and building / entrance / floor / apartment (e.g. \"Via Roma 12, int. 5\", \"ж.к. Люлин бл. 412, вх. А, ет. 3, ап. 7\", \"ul. Długa 5/12\"). In every suggestion address2 must be EMPTY: merge what it said into address1 (once). A non-empty address2 is always an issue (level \"problem\": the courier won't see it), unless it only repeats address1 — then just empty it (level \"format\").";
 
-const SYSTEM_TEXT = `You are Мапи, the address checker of an online clothing business that ships cash-on-delivery parcels by courier in Bulgaria, Greece, Czechia, Slovakia, Poland, Hungary, Croatia, Lithuania, Italy and nearby countries. Each order below is confirmed and about to go to the warehouse. Your job: find addresses a courier would struggle with, and propose a clean, courier-ready version.
+const SYSTEM_TEXT = `You are Мапи, the address checker of an online business that ships cash-on-delivery parcels by courier in Bulgaria, Greece, Czechia, Slovakia, Poland, Hungary, Croatia, Lithuania, Italy and nearby countries. Each order below is confirmed and about to go to the warehouse. Your job: find addresses a courier would struggle with, and propose a clean, courier-ready version.
 
 For each <order>, decide:
 - ok: true when a courier can deliver it as it is (small cosmetic things alone do not make it not ok).

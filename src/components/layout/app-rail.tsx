@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ComponentType } from "react";
-import { Bot, ChartNoAxesColumn, ClipboardList, Inbox, PackageOpen, Settings, Users } from "lucide-react";
+import { Bot, ChartNoAxesColumn, ClipboardList, Inbox, LogOut, PackageOpen, Settings, Users } from "lucide-react";
+import { logout } from "@/app/login/actions";
 import { MapiIcon } from "@/components/mapcho/mapi-icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -76,7 +77,17 @@ function RailLink({ href, label, icon: Icon, soon, issues = [] }: Item & { issue
   );
 }
 
-export function AppRail({ profiles, activeId, testMode }: { profiles: ProfileOption[]; activeId: string | null; testMode: boolean }) {
+export function AppRail({
+  profiles,
+  activeId,
+  testMode,
+  me,
+}: {
+  profiles: ProfileOption[];
+  activeId: string | null;
+  testMode: boolean;
+  me: { name: string; email: string };
+}) {
   const issues = useHealth();
   return (
     <nav className="flex w-[60px] shrink-0 flex-col items-center gap-1 bg-zinc-950 py-3">
@@ -93,6 +104,18 @@ export function AppRail({ profiles, activeId, testMode }: { profiles: ProfileOpt
       <div className="mt-auto flex flex-col items-center gap-1">
         <TestModeSwitch on={testMode} />
         <RailLink href="/settings" label="Настройки и канали" icon={Settings} issues={issues} />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <form action={logout}>
+              <button type="submit" aria-label="Изход" className="flex size-10 items-center justify-center rounded-xl text-zinc-400 transition-colors hover:bg-white/10 hover:text-white">
+                <LogOut className="size-[18px]" />
+              </button>
+            </form>
+          </TooltipTrigger>
+          <TooltipContent side="right">
+            Изход · {me.name} ({me.email})
+          </TooltipContent>
+        </Tooltip>
       </div>
     </nav>
   );

@@ -177,7 +177,7 @@ export type AssistantStats = Awaited<ReturnType<typeof getStats>>;
 
 /* ───────────── Case analysis ───────────── */
 
-const ANALYZE_SYSTEM = `You are the AI assistant of the customer support team of a group of online clothing stores in Central and Eastern Europe. The team reads Bulgarian. For each conversation, read the thread and return:
+const ANALYZE_SYSTEM = `You are the AI assistant of the customer support team of a group of online stores in Central and Eastern Europe. The team reads Bulgarian. For each conversation, read the thread and return:
 
 - summary: one short sentence in Bulgarian (max ~140 characters) saying what the customer wants right now. Mention the order number if there is one.
 - intent: one of ${INTENTS.join(", ")}.
@@ -435,7 +435,14 @@ export async function caseInsight(conversationId: string): Promise<CaseInsight |
 
 /* ───────────── Chat about one case ───────────── */
 
-const ASK_SYSTEM = `You are "Кейси", the AI assistant of a small customer support team for online clothing stores. An agent has a conversation with a customer open and asks you about it. You see the thread, the customer's other conversations with the team, the customer's Shopify orders and the latest images the customer sent (screenshots, product photos, photos of damaged items): look at them and use what they show, e.g. which product a screenshot is of.
+/** The team's knowledge base as a cached system block (none when it's empty). */
+async function kbBlock(): Promise<Anthropic.TextBlockParam[]> {
+  const { kbSystemBlock } = await import("@/lib/kb/service");
+  const text = await kbSystemBlock();
+  return text ? [{ type: "text", text, cache_control: { type: "ephemeral" } }] : [];
+}
+
+const ASK_SYSTEM = `You are "Кейси", the AI assistant of a small customer support team for online stores. An agent has a conversation with a customer open and asks you about it. You see the thread, the customer's other conversations with the team, the customer's Shopify orders and the latest images the customer sent (screenshots, product photos, photos of damaged items): look at them and use what they show, e.g. which product a screenshot is of.
 
 Answer in Bulgarian, informally ("ти"), like a helpful colleague: short and concrete, plain text, no markdown headings; a short list only when it really helps. Use only facts from the data; if something isn't there, say you don't see it. If asked to write a reply to the customer, write it in Bulgarian, ready to paste (the agent translates it before sending). You can't take actions yourself: suggest what the agent should do.`;
 
@@ -452,13 +459,13 @@ export async function askCasey(conversationId: string, history: { role: "user" |
   const ai = await getAi();
   if (!ai) throw new Error("Claude не е свързан. Добави ключа в Настройки → Интеграции.");
   const { caseContext } = await import("./draft");
-  const { context, ordersBlock, historyBlock, thread, images } = await caseContext(conversationId, agentName);
+  const [{ context, ordersBlock, historyBlock, thread, images }, kb] = await Promise.all([caseContext(conversationId, agentName), kbBlock()]);
   const data = `<context>\n${context}\n</context>\n\n${ordersBlock}\n\n${historyBlock}\n\n<conversation>\n${thread}\n</conversation>`;
   const res = await ai.client.messages.create({
     model: ai.model,
     max_tokens: 4000,
     output_config: { effort: "low" },
-    system: [{ type: "text", text: ASK_SYSTEM }, { type: "text", text: data, cache_control: { type: "ephemeral" } }],
+    system: [{ type: "text", text: ASK_SYSTEM }, ...kb, { type: "text", text: data, cache_control: { type: "ephemeral" } }],
     messages: withImages(history.slice(-12), images),
   });
   logUsage("ask", res);
@@ -533,7 +540,7 @@ export async function assistantBriefing(agentName: string | null) {
 
 /* ───────────── Кейси mode: ways to answer ───────────── */
 
-const OPTIONS_SYSTEM = `You are "Кейси", the AI assistant of a customer support team for online clothing stores. For the open case, offer the agent exactly three different ways to answer, in Bulgarian:
+const OPTIONS_SYSTEM = `You are "Кейси", the AI assistant of a customer support team for online stores. For the open case, offer the agent exactly three different ways to answer, in Bulgarian:
 
 - title: 2–5 words, what the answer does ("Изпрати проследяване", "Предложи замяна с L").
 - detail: one short sentence on what the reply will say or do.
@@ -585,7 +592,7 @@ export async function caseOptions(conversationId: string): Promise<{ insight: Ca
       const ai = await getAi();
       if (!ai) throw new Error("Claude не е свързан. Добави ключа в Настройки → Интеграции.");
       const { caseContext } = await import("./draft");
-      const [{ context, ordersBlock, historyBlock, thread, images }, learned] = await Promise.all([caseContext(conversationId, null), learnedExamples(insight.intent)]);
+      const [{ context, ordersBlock, historyBlock, thread, images }, learned, kb] = await Promise.all([caseContext(conversationId, null), learnedExamples(insight.intent), kbBlock()]);
       const text = [
         `<context>\n${context}\n</context>`,
         ordersBlock,
@@ -600,7 +607,7 @@ export async function caseOptions(conversationId: string): Promise<{ insight: Ca
         model: ai.model,
         max_tokens: 8000,
         output_config: { effort: "low", format: zodOutputFormat(Options) },
-        system: OPTIONS_SYSTEM,
+        system: [{ type: "text", text: OPTIONS_SYSTEM }, ...kb],
         messages: [{ role: "user", content: [...imageBlocks(images), { type: "text", text }] }],
       });
       logUsage("options", res);

@@ -671,5 +671,6 @@ export async function clearDemoData() {
   await db.delete(tags).where(notInArray(tags.id, usedTags));
   const linkedAgents = db.select({ id: agentAccounts.agentId }).from(agentAccounts);
   const assigned = db.select({ id: conversations.assigneeId }).from(conversations).where(isNotNull(conversations.assigneeId));
-  await db.delete(agents).where(and(notInArray(agents.id, linkedAgents), notInArray(agents.id, assigned)));
+  // Agents who can sign in stay (an admin who isn't a Gorgias user, for one).
+  await db.delete(agents).where(and(notInArray(agents.id, linkedAgents), notInArray(agents.id, assigned), isNull(agents.passwordHash)));
 }

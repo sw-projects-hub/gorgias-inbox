@@ -1,4 +1,4 @@
-import { cache } from "react";
+import { cache, Suspense } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
 import { bg } from "date-fns/locale";
@@ -8,6 +8,7 @@ import { OrdersFound } from "@/lib/assistant/orders-found";
 import type { ConversationDetail } from "@/lib/inbox/queries";
 import { adminOrderUrl, findCustomerOrders, type Money, type ShopOrder } from "@/lib/shopify/orders";
 import { TrackingBox } from "./tracking-box";
+import { CrmOrderBox } from "./crm-order";
 import { detectLinks, linksOf } from "@/lib/links/service";
 import { OrderLinks, LinkChip, type Suggestion } from "./order-links";
 import { LineEditButton, OrderActions, OrderTags, type EditableLine, type EditableOrder, type ThreadMessage } from "./order-actions";
@@ -137,6 +138,7 @@ export async function ShopifyOrders({ conv }: { conv: ConversationDetail }) {
       {all.map(({ order, shop }, i) => (
         <OrderItem
           key={order.id}
+          conversationId={conv.id}
           order={order}
           shopDomain={shop.shopDomain}
           shopId={shop.id}
@@ -165,6 +167,7 @@ export async function ShopifyOrders({ conv }: { conv: ConversationDetail }) {
 }
 
 function OrderItem({
+  conversationId,
   order: o,
   shopDomain,
   shopId,
@@ -175,6 +178,7 @@ function OrderItem({
   link,
   open,
 }: {
+  conversationId: string;
   order: ShopOrder;
   shopDomain: string;
   shopId: string;
@@ -268,6 +272,10 @@ function OrderItem({
         {refunded && (
           <div className="text-[11.5px] text-violet-700">Възстановени: {fmtMoney(o.totalRefundedSet.shopMoney)}</div>
         )}
+
+        <Suspense fallback={<div className="h-8 animate-pulse rounded-md bg-muted/60" />}>
+          <CrmOrderBox conversationId={conversationId} number={o.name} email={o.email} skus={lines.map((li) => li.sku ?? "").filter(Boolean)} />
+        </Suspense>
 
         {tracking.length > 0 && <TrackingBox items={tracking} shop={shopFull} ordered={o.createdAt} country={o.shippingAddress?.countryCodeV2 ?? null} />}
 

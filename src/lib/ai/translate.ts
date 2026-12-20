@@ -11,7 +11,7 @@ export const NO_TRANSLATE = ["bg", "en"];
 const BATCH = 10;
 const MAX_CHARS = 8000;
 
-const SYSTEM = `You translate customer messages for the support team of a group of online clothing stores in Central and Eastern Europe. The team reads Bulgarian.
+const SYSTEM = `You translate customer messages for the support team of a group of online stores in Central and Eastern Europe. The team reads Bulgarian.
 
 For each message:
 1. Detect the language the customer wrote in, as an ISO 639-1 code (e.g. "sk", "hr", "hu", "cs", "pl", "it", "ro", "el", "de").
@@ -103,7 +103,7 @@ export async function translateConversation(conversationId: string) {
   }
 }
 
-const REPLY_SYSTEM = `You translate replies written by the support team of a group of online clothing stores into the customer's language.
+const REPLY_SYSTEM = `You translate replies written by the support team of a group of online stores into the customer's language.
 
 Translate the Bulgarian (or mixed) draft into natural, polite, fluent customer-service language as a native speaker would write it, keeping the meaning, tone and line breaks. Keep order numbers, names, addresses, tracking numbers, links, emails, prices and dates exactly as written. Use the formal "you" where that is the norm for customer service in the target language.
 
