@@ -43,3 +43,5 @@ next-env.d.ts
 
 # local tooling
 .claude/settings.local.json
+.env
+.env.local
