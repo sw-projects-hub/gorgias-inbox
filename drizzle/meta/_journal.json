@@ -190,6 +190,27 @@
       "when": 1797778534366,
       "tag": "0026_address_checks_manual",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797800065074,
+      "tag": "0027_profile_stores",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797800815857,
+      "tag": "0028_shipments",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797803283482,
+      "tag": "0029_shipment_details",
+      "breakpoints": true
     }
   ]
 }

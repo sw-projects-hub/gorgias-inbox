@@ -33,8 +33,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
       <AutoRefresh seconds={60} />
       <div className="mx-auto max-w-7xl px-6 py-7">
         {/* Header */}
-        {/* Clear of the notification bell in the top right corner. */}
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-4 pr-10">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-sm text-muted-foreground first-letter:uppercase">{today}</p>
             <h1 className="text-2xl font-semibold tracking-tight">

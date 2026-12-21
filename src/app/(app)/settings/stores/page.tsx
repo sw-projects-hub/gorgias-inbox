@@ -1,10 +1,10 @@
 import { asc, count, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { channels, conversations, gorgiasAccounts, profiles, stores } from "@/db/schema";
+import { channels, conversations, gorgiasAccounts, profileStores, profiles, stores } from "@/db/schema";
 import { StoresSettings } from "./stores-settings";
 
 export default async function StoresPage() {
-  const [storeRows, channelRows, openRows] = await Promise.all([
+  const [storeRows, channelRows, openRows, links] = await Promise.all([
     db
       .select({
         id: stores.id,
@@ -12,11 +12,9 @@ export default async function StoresPage() {
         color: stores.color,
         fromGorgias: stores.gorgiasSectionId,
         account: gorgiasAccounts.name,
-        profile: profiles.name,
       })
       .from(stores)
       .leftJoin(gorgiasAccounts, eq(gorgiasAccounts.id, stores.accountId))
-      .leftJoin(profiles, eq(profiles.id, stores.profileId))
       .orderBy(asc(stores.position), asc(stores.name)),
     db
       .select({ id: channels.id, type: channels.type, name: channels.name, address: channels.address, storeId: channels.storeId })
@@ -27,7 +25,13 @@ export default async function StoresPage() {
       .from(conversations)
       .where(inArray(conversations.status, ["open", "pending"]))
       .groupBy(conversations.channelId),
+    db
+      .select({ storeId: profileStores.storeId, name: profiles.name })
+      .from(profileStores)
+      .innerJoin(profiles, eq(profiles.id, profileStores.profileId))
+      .orderBy(asc(profiles.position), asc(profiles.createdAt)),
   ]);
+  const profileNames = (storeId: string) => links.filter((l) => l.storeId === storeId).map((l) => l.name).join(", ") || null;
   const open = Object.fromEntries(openRows.map((r) => [r.channelId, r.n]));
 
   return (
@@ -40,7 +44,7 @@ export default async function StoresPage() {
         </p>
       </div>
       <StoresSettings
-        stores={storeRows.map((s) => ({ ...s, fromGorgias: s.fromGorgias != null }))}
+        stores={storeRows.map((s) => ({ ...s, fromGorgias: s.fromGorgias != null, profile: profileNames(s.id) }))}
         channels={channelRows.map((c) => ({ ...c, open: open[c.id] ?? 0 }))}
       />
     </div>

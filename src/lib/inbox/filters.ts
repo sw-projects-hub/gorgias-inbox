@@ -96,7 +96,7 @@ export function inboxHref(current: InboxFilters, patch: Partial<Record<keyof Inb
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(merged)) {
     if (!v) continue;
-    if (k === "view" && v === "inbox") continue;
+    if (k === "view" && v === "waiting") continue;
     if (k === "sort" && v === "newest") continue;
     params.set(k, v);
   }

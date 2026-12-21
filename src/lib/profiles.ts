@@ -2,7 +2,7 @@ import "server-only";
 import { asc, eq, inArray, ne, notInArray } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { db } from "@/db";
-import { channels, profiles, stores } from "@/db/schema";
+import { channels, profileStores, profiles, stores } from "@/db/schema";
 import { TEST_CHANNEL_IDS, TEST_STORE_ID, isTestMode } from "@/lib/test-mode";
 
 /** The profile shown in the app: a profile id, or missing for "Всички профили". */
@@ -37,7 +37,7 @@ export async function getProfileScope(): Promise<{ profile: { id: string | null;
     ]);
     return { profile: null, storeIds: new Set(storeRows.map((s) => s.id)), channelIds: channelRows.map((c) => c.id), test: false };
   }
-  const storeRows = await db.select({ id: stores.id }).from(stores).where(eq(stores.profileId, profile.id));
+  const storeRows = await db.select({ id: profileStores.storeId }).from(profileStores).where(eq(profileStores.profileId, profile.id));
   const storeIds = storeRows.map((s) => s.id);
   const channelRows = storeIds.length
     ? await db.select({ id: channels.id }).from(channels).where(inArray(channels.storeId, storeIds))

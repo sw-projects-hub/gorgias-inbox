@@ -30,7 +30,7 @@ export async function getDashboard(storeId?: string, profileId?: string) {
         sql.raw(`${alias}.account_id is not null`),
         valid ? sql`${sql.raw(alias)}.channel_id in (select id from channels where store_id = ${valid})` : sql`true`,
         profileId
-          ? sql`${sql.raw(alias)}.channel_id in (select ch.id from channels ch join stores s on s.id = ch.store_id where s.profile_id = ${profileId})`
+          ? sql`${sql.raw(alias)}.channel_id in (select ch.id from channels ch join profile_stores ps on ps.store_id = ch.store_id where ps.profile_id = ${profileId})`
           : sql`true`,
       ],
       sql` and `,
@@ -97,7 +97,7 @@ export async function getDashboard(storeId?: string, profileId?: string) {
       left join channels ch on ch.store_id = s.id
       left join conversations c on c.channel_id = ch.id
       left join messages m on m.conversation_id = c.id and m.created_at >= ${ts(d1)}
-      where ${profileId ? sql`s.profile_id = ${profileId}` : sql`true`}
+      where ${profileId ? sql`s.id in (select store_id from profile_stores where profile_id = ${profileId})` : sql`true`}
       group by s.id, s.name, s.color, s.position
       order by s.position, s.name`),
     rows<Row>(sql`

@@ -36,3 +36,22 @@ export function setCaseyMode(on: boolean) {
   }
   window.dispatchEvent(new Event(EVENT));
 }
+
+/* "Повикай Кейси": Кейси's dark screen for one case only, outside a run. Lives in this tab until closed. */
+const CALL_EVENT = "casey-call";
+let called: string | null = null;
+
+function subscribeCall(cb: () => void) {
+  window.addEventListener(CALL_EVENT, cb);
+  return () => window.removeEventListener(CALL_EVENT, cb);
+}
+
+/** The case Кейси was called to, if any. */
+export function useCaseyCall() {
+  return useSyncExternalStore(subscribeCall, () => called, () => null);
+}
+
+export function callCasey(conversationId: string | null) {
+  called = conversationId;
+  window.dispatchEvent(new Event(CALL_EVENT));
+}

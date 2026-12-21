@@ -16,7 +16,7 @@ export default async function AssistantPage() {
     getStats(scope),
     getAiSettings(),
     getCurrentAgent(),
-    listNotices(test),
+    listNotices(test, scope?.storeIds),
     lastScan(test),
     gorgiasDomain(),
   ]);

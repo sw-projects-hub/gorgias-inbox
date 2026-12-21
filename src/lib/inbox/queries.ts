@@ -238,7 +238,7 @@ export async function getSidebarData(meId: string | null, scope: { storeIds: Set
       .innerJoin(conversations, eq(conversations.id, conversationTags.conversationId))
       .where(inArray(conversations.status, ["open", "pending"])),
     db
-      .select({ id: stores.id, name: stores.name, color: stores.color, profileId: stores.profileId })
+      .select({ id: stores.id, name: stores.name, color: stores.color })
       .from(stores)
       .leftJoin(gorgiasAccounts, eq(gorgiasAccounts.id, stores.accountId))
       .orderBy(asc(gorgiasAccounts.createdAt), asc(stores.position), asc(stores.name)),

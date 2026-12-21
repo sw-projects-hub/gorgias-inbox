@@ -18,6 +18,7 @@ const FEATURES: Record<string, string> = {
   ask: "Чат с Кейси",
   briefing: "Поздрав на Кейси",
   address: "Мапи · адреси",
+  shipments: "Статистика · пратки",
 };
 
 const usd = (n: number) => (n === 0 ? "$0" : n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`);

@@ -3,7 +3,6 @@ import { Notifier } from "@/components/layout/notifier";
 import { PrefsSync } from "@/components/layout/prefs-sync";
 import { CaseyReminders } from "@/components/assistant/casey-run";
 import { BannerHost } from "@/components/layout/notification-banner";
-import { NotificationBell } from "@/components/layout/notification-bell";
 import { getActiveProfile, listProfiles } from "@/lib/profiles";
 import { isTestMode } from "@/lib/test-mode";
 import { TestModeBanner } from "@/components/layout/test-mode-switch";
@@ -21,7 +20,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <Notifier />
       <CaseyReminders />
       <BannerHost />
-      <NotificationBell />
       <div className="flex min-w-0 flex-1 flex-col">
         {test && <TestModeBanner />}
         <div className="flex min-h-0 min-w-0 flex-1">{children}</div>

@@ -357,6 +357,52 @@ export function IssueCard({
 }
 
 
+/** A checked address that needs nothing: the same "now → becomes" table as a fix, read only. */
+export function FieldsTable({ it }: { it: MapchoItem }) {
+  const [allRows, setAllRows] = useState(false);
+  const a = it.original;
+  const rows = ROWS.filter((r) => a[r.key] || ALWAYS.has(r.key) || r.key === "phone");
+  const visible = rows.filter((r) => allRows || ALWAYS.has(r.key)).sort((x, y) => Number(!CUSTOMER.has(x.key)) - Number(!CUSTOMER.has(y.key)));
+  const hasBoth = visible.some((r) => CUSTOMER.has(r.key)) && visible.some((r) => !CUSTOMER.has(r.key));
+  return (
+    <div className="overflow-hidden rounded-xl ring-1 ring-zinc-200 dark:ring-white/10">
+      <div className="grid grid-cols-[100px_1fr_28px_1fr] px-3 py-2 text-[11px] font-medium tracking-wide text-zinc-400 uppercase dark:text-white/40">
+        <span />
+        <span>Сега</span>
+        <span />
+        <span>Става</span>
+      </div>
+      {visible.map((r, idx) => {
+        const group = CUSTOMER.has(r.key) ? "Клиент" : "Адрес";
+        const firstOfGroup = idx === 0 || (CUSTOMER.has(visible[idx - 1].key) ? "Клиент" : "Адрес") !== group;
+        return [
+          firstOfGroup && hasBoth && (
+            <div
+              key={`h-${group}`}
+              className="border-t border-zinc-100 bg-zinc-50/60 px-3 pt-2.5 pb-1 text-[10.5px] font-semibold tracking-wider text-zinc-400 uppercase dark:border-white/[0.06] dark:bg-white/[0.025] dark:text-white/35"
+            >
+              {group === "Клиент" ? "Клиент" : "Адрес за доставка"}
+            </div>
+          ),
+          <div key={r.key} className="grid grid-cols-[100px_1fr_28px_1fr] items-center border-t border-zinc-100 px-3 py-1.5 dark:border-white/[0.06]">
+            <span className="text-xs text-zinc-400 dark:text-white/35">{r.label}</span>
+            <span className={cn("pr-2 text-sm break-words", a[r.key] ? "text-zinc-500 dark:text-white/55" : "text-zinc-300 dark:text-white/25")}>{a[r.key] || "—"}</span>
+            <ArrowRight className="size-3.5 text-zinc-200 dark:text-white/15" />
+            <span className={cn("px-1.5 py-1 text-sm leading-snug break-words", a[r.key] ? "text-zinc-600 dark:text-white/60" : "text-zinc-300 dark:text-white/25")}>{a[r.key] || "—"}</span>
+          </div>,
+        ];
+      })}
+      <button
+        type="button"
+        onClick={() => setAllRows((v) => !v)}
+        className="w-full border-t border-zinc-100 px-3 py-1.5 text-left text-xs text-zinc-400 hover:text-zinc-700 dark:border-white/[0.06] dark:text-white/40 dark:hover:text-white/80"
+      >
+        {allRows ? "Само адреса ▴" : `Всички полета (${rows.length}) ▾`}
+      </button>
+    </div>
+  );
+}
+
 export function Kbd({ children, dark }: { children: React.ReactNode; dark?: boolean }) {
   return <kbd className={cn("ml-1 rounded px-1 font-mono text-[10px]", dark ? "bg-white/20" : "bg-zinc-100 text-zinc-500 dark:bg-white/10 dark:text-white/60")}>{children}</kbd>;
 }

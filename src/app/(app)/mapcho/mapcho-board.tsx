@@ -4,12 +4,12 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import Link from "next/link";
-import { Check, Loader2, Play, RefreshCw, RotateCcw, Settings2, ShieldCheck } from "lucide-react";
+import { Check, Loader2, Play, RefreshCw, RotateCcw, Settings2, ShieldCheck, Undo2 } from "lucide-react";
 import { MapchoRobot, MapchoSpeech } from "@/components/mapcho/mapcho-robot";
 import { Button } from "@/components/ui/button";
 import type { AddressFields } from "@/db/schema";
 import { cn } from "@/lib/utils";
-import { markFine, reopen, scanNow } from "./actions";
+import { markFine, reopen, revertToOriginal, scanNow } from "./actions";
 import { ago, CheckList, IssueCard, OrderHead, plural, ROWS, shownIssues, weight } from "./mapcho-parts";
 import { MapchoMode } from "./mapcho-mode";
 import { MapiDayPanel, MapiLog, MapiTodo } from "./mapi-day";
@@ -57,6 +57,16 @@ export function MapchoBoard({
       clearInterval(i);
     };
   }, []);
+  // Back on the tab (a check may have run elsewhere meanwhile): show what's in the database now.
+  useEffect(() => {
+    const onShow = () => document.visibilityState === "visible" && router.refresh();
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("focus", onShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("focus", onShow);
+    };
+  }, [router]);
   // A scan started by the hourly timer: look again shortly.
   useEffect(() => {
     if (!scanningNow) return;
@@ -136,7 +146,7 @@ export function MapchoBoard({
   return (
     <div className="flex-1 overflow-y-auto bg-zinc-50/60">
       <div className="mx-auto max-w-7xl space-y-0 px-6 py-7">
-        {/* Мапи, talking; clear of the bell in the top right corner */}
+        {/* Мапи, talking */}
         <div className="relative mb-8 overflow-hidden flex flex-col justify-center rounded-3xl bg-gradient-to-br from-zinc-950 via-teal-950 to-emerald-950 p-6 shadow-xl shadow-teal-900/20 md:min-h-[340px] md:p-8">
           <div className="pointer-events-none absolute -top-20 -left-12 size-64 rounded-full bg-teal-400/25 blur-3xl" />
           <div className="pointer-events-none absolute -right-10 -bottom-24 size-72 rounded-full bg-rose-400/15 blur-3xl" />
@@ -238,7 +248,7 @@ export function MapchoBoard({
               it.status === "issue" || it.status === "failed" ? (
                 <IssueCard key={it.id} it={it} now={now} test={test} onDecided={onDecided} flat />
               ) : (
-                <DoneRow key={it.id} it={it} now={now} onDecided={onDecided} />
+                <DoneRow key={it.id} it={it} now={now} test={test} onDecided={onDecided} />
               ),
             )}
           </div>
@@ -271,10 +281,11 @@ function Empty({ tab, hasAny }: { tab: string; hasAny: boolean }) {
   );
 }
 
-function DoneRow({ it, now, onDecided }: { it: MapchoItem; now: number; onDecided: (it: MapchoItem, kind: "applied" | "fine", edited: boolean, noted: boolean) => void }) {
+function DoneRow({ it, now, test, onDecided }: { it: MapchoItem; now: number; test: boolean; onDecided: (it: MapchoItem, kind: "applied" | "fine", edited: boolean, noted: boolean) => void }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [open, setOpen] = useState(it.status === "ok");
+  const [sure, setSure] = useState(false);
   const final = it.final;
   const diffs = final ? ROWS.filter((r) => (it.original[r.key] ?? "") !== (final[r.key] ?? "")) : [];
   const line = (a: AddressFields) => [a.address1, a.address2, [a.zip, a.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
@@ -342,6 +353,35 @@ function DoneRow({ it, now, onDecided }: { it: MapchoItem; now: number; onDecide
         >
           <RotateCcw /> Върни за преглед
         </Button>
+      )}
+      {it.status === "applied" && final && (
+        <>
+          {sure && (
+            <Button size="sm" variant="ghost" disabled={pending} onClick={() => setSure(false)}>
+              Отказ
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={pending}
+            className={cn(sure && "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100")}
+            title="Връща адреса от преди промяната (с бележка в поръчката)"
+            onClick={() =>
+              sure
+                ? start(async () => {
+                    const r = await revertToOriginal(it.id);
+                    if (!r.ok) return void toast.error(r.error);
+                    toast.success(test ? "Върнат (тест: Shopify не е пипан)" : `Оригиналният адрес на ${it.orderName} е върнат в Shopify`);
+                    setSure(false);
+                    router.refresh();
+                  })
+                : setSure(true)
+            }
+          >
+            {pending ? <Loader2 className="animate-spin" /> : <Undo2 />} {sure ? "Да, върни в Shopify" : "Върни оригинала"}
+          </Button>
+        </>
       )}
     </div>
   );

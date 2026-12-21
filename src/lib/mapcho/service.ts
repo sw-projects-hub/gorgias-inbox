@@ -2,9 +2,10 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { and, desc, eq, gte, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import type Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { db } from "@/db";
-import { addressChecks, shopifyShops, stores, syncState, type AddressCheckItem, type AddressCheckStatus, type AddressFields, type AddressIssue } from "@/db/schema";
+import { addressChecks, shopifyShops, stores, syncState, type ShopifyShop, type AddressCheckItem, type AddressCheckStatus, type AddressFields, type AddressIssue } from "@/db/schema";
 import { getAi, logUsage } from "@/lib/ai/client";
 import { shopifyQuery } from "@/lib/shopify/client";
 import { adminOrderUrl } from "@/lib/shopify/orders";
@@ -24,6 +25,21 @@ const SCAN_KEY = "mapcho_scan";
 const SETTINGS_KEY = "mapcho_settings";
 const PAGES = 10; // up to 500 confirmed orders per shop
 const BATCH = 8; // addresses per Claude call
+/** Greek orders: a smarter model that looks things up on the web (streets, ELTA postcodes, village sizes). */
+const DEEP_MODEL = "claude-sonnet-5-5";
+const DEEP_BATCH = 3;
+const deepCountry = (cc: string) => cc.toUpperCase() === "GR";
+const DEEP_TEXT = `<web_research>
+For the orders marked research="on" you have web search. Use it like a careful person at the warehouse would, before deciding:
+- Does the street exist in that town or village, and how is it spelled? (Google Maps results, OpenStreetMap, the municipality's site.) OpenStreetMap often misses or misnames Greek streets, so its "NOT FOUND" is only a hint: trust what you find on the web.
+- The postcode: check it against ELTA (Ελληνικά Ταχυδρομεία, elta.gr postcode search) or another reliable postcode list for that street or place. For these orders you DO judge the postcode yourself: if it is wrong, report it (level "problem") and put the right one in suggested; say where you checked in the check note.
+- Small or big place (the <greece> rules): look up the population (Wikipedia, ΕΛΣΤΑΤ 2021 census) when you are not sure.
+- Which village/area the customer means when they wrote it with a typo, in Latin letters ("Aigio" = Αίγιο) or in capitals.
+You MUST search for every order: at least one search with the street (or place), the town and the postcode, e.g. "Σκαλτσούνη Ιωάννη 23 Χανιά ταχυδρομικός κώδας" or "ΤΚ 46200 Παγκράτι Θεσπρωτίας". Add more (up to 3) only for what is still unclear. Never write "I didn't check it on the web": check it. Write the address the way a local would: proper Greek spelling with accents and Title Case (not ALL CAPS), street before number, remarks in brackets at the end.
+In checks, say concretely what you verified and where (e.g. "ELTA: 132 31 е кодът на Χρυσοστόμου Σμύρνης в Петруполи").
+Your final answer is only the JSON.
+</web_research>`;
+const chunk = <T,>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, k) => xs.slice(k * n, k * n + n));
 
 /** Settings → Мапи. Stores left out are neither read nor shown (their old checks stay in the database). */
 /** address1Only: the courier integration reads only address1, so everything must be there. */
@@ -94,10 +110,23 @@ const ZIP: Record<string, [RegExp, string]> = {
   DE: [/^\d{5}$/, "5 цифри"],
 };
 
+/** The number when a line holds only a phone number (customers often put a second phone in Адрес 2), else null. */
+export function phoneOnly(line: string): string | null {
+  const t = line.trim();
+  if (!/^\+?[\d\s\-/().]+$/.test(t)) return null;
+  const digits = t.replace(/\D/g, "");
+  return digits.length >= 8 && digits.length <= 15 ? t : null;
+}
+
 /** Cheap, certain checks: given to Claude as hints, and enough alone for an empty address. */
 export function ruleHints(a: AddressFields, address1Only = true): string[] {
   const out: string[] = [];
-  if (address1Only && a.address2.trim()) out.push(`address2 "${a.address2}" is NOT read by the courier integration: its content must move into address1 (without repeating what address1 already has)`);
+  const phone2 = phoneOnly(a.address2);
+  if (phone2)
+    out.push(
+      `address2 "${phone2}" is ONLY A PHONE NUMBER, not part of the address: NEVER move it into address1; empty address2${a.phone.trim() ? ` (the phone field already has ${a.phone}, so this is just a second number)` : " and put it in phone"}`,
+    );
+  else if (address1Only && a.address2.trim()) out.push(`address2 "${a.address2}" is NOT read by the courier integration: its content must move into address1 (without repeating what address1 already has)`);
   const nums1 = a.address1.match(/\d+/g) ?? [];
   const nums2 = a.address2.match(/\d+/g) ?? [];
   if (nums2.length && nums2.every((n) => nums1.some((m) => Number(m) === Number(n)))) out.push(`address2 only repeats number(s) already in address1 (${nums2.join(", ")})`);
@@ -106,7 +135,9 @@ export function ruleHints(a: AddressFields, address1Only = true): string[] {
   if (!a.city.trim()) out.push("city is empty");
   if (!a.zip.trim()) out.push("zip is empty");
   else if (ZIP[cc] && !ZIP[cc][0].test(a.zip.trim())) out.push(`zip "${a.zip}" doesn't look like a ${cc} postcode (${ZIP[cc][1]})`);
-  if (a.address1.trim() && !/\d/.test(a.address1 + " " + a.address2) && !/(офис|office|econt|еконт|speedy|спиди|box|автомат|paczkomat|packeta|zásielkovňa|foxpost|box now)/i.test(a.address1 + a.address2 + a.company))
+  if (cc === "GR" && !/^unnamed road\b/i.test(a.address1.trim()) && !/\d/.test(a.address1 + " " + a.address2))
+    out.push("Greek address with no street number: apply the <greece> rules (small place → \"Unnamed road, …\"; big town → problem, ask the customer)");
+  else if (cc !== "GR" && a.address1.trim() && !/\d/.test(a.address1 + " " + a.address2) && !/(офис|office|econt|еконт|speedy|спиди|box|автомат|paczkomat|packeta|zásielkovňa|foxpost|box now)/i.test(a.address1 + a.address2 + a.company))
     out.push("no house/building number anywhere in the street lines");
   if (/\d{4,}/.test(a.city)) out.push("city contains a number (postcode in the city field?)");
   // A house number like 435342 is suspicious; a postcode or phone may have landed in the street line.
@@ -179,12 +210,22 @@ How to fix:
 - city: just the town name, no postcode or district number.
 - phone: international format with the country's code, e.g. +359 88 123 4567 → "+359881234567" (no spaces). A local number starting with 0 drops the 0 after the code.
 - Bulgaria: courier offices ("офис Еконт …", "Спиди офис …", "автомат") are valid without a street number. Residential complexes "ж.к." need "бл." (block) and ideally "вх.", "ет.", "ап.".
+- Greece (country GR): follow <greece> below; it overrides the general rules for Greek orders.
 - Greece, Czechia, Slovakia: 5-digit postcodes, written "NNN NN" in Czechia/Slovakia and "NNN NN" or "NNNNN" in Greece.
 - Poland "NN-NNN". Lithuania "LT-NNNNN" or 5 digits.
 
 The <rule_hints> come from simple automatic checks: usually right, but use judgment.
 Names and phones: the team does NOT want to see them unless something is really wrong. Fix casing and add a missing country code silently in suggested, with NO issue. Add an issue (level "problem") for a name ONLY when it can't be a real person's name: an object or phrase instead of a name (e.g. "Сив телевизор"), keyboard mash (e.g. "Adekndakjw Sdnakwjdka"), only initials ("A A"), digits, an obvious fake. Add an issue (level "problem") for a phone ONLY for a wrong country code (another country's) or the wrong number of digits for the country, or when it's missing. Foreign-looking but real names (Arabic, Armenian, Polish…) are fine.
 <openstreetmap> says whether the street was found in that town in OpenStreetMap. The team cares that the STREET exists in the town; the house number only has to look plausible (not "435342"). If the street was NOT found, think whether it is misspelled or uses another name form (e.g. "Via Karl Marx" for "Via Carlo Marx", a missing or extra type word, a wrong letter, an accent) and, only if you are confident, suggest the right name in address1; otherwise add an issue (level "format") that the street wasn't found and should be checked. Don't add a check item about OpenStreetMap yourself: the app adds it. It also gives the postcode OpenStreetMap has for the building (or, if the building isn't mapped, the postcodes along the street). Don't judge whether the postcode belongs to the address yourself, and never say it "matches" the street: the app compares it with OpenStreetMap and fixes it. Only fix the postcode's FORMAT (e.g. "00950" → "00-950").
+<greece>
+Greek addresses (country GR) often have no street or house number. The team's rules:
+1. Street + number + town + postcode present → fine as usual (only clean up).
+2. No street and no number, and the place the customer lives in is a SMALL village or small town (under about 8,000 people) → courier-ready as "Unnamed road" + the place. Write in address1: "Unnamed road, <small place>, <big city>" when the customer named a small place (often in address1/address2) and a big city in the city field (the big city only says the village is near it; they don't live in the big city). When the city field itself is the small place, write "Unnamed road, <small place>". Keep the city field as the customer wrote it. Keep the place names in the customer's script (Greek stays Greek, Latin stays Latin); "Unnamed road" is always in English. This is NOT a problem: add an issue with level "format" only (e.g. "Няма улица и номер: селото Μαλεσίνα е малко, затова е „Unnamed road, Μαλεσίνα, Λαμία“"), confidence by how sure you are the place is small.
+3. No street or no number, and the customer lives in a BIG town or city (about 8,000 people or more, e.g. Αθήνα, Θεσσαλονίκη, Πάτρα, Ηράκλειο, Λάρισα, Βόλος, Ιωάννινα, Χανιά, Ρόδος, Καλαμάτα, Κατερίνη, and also suburbs and towns like Κερατέα or Μαρκόπουλο that have 8,000+ people) → the address is incomplete: "Unnamed road" is NOT allowed there. Issue level "problem": "Голям град без улица/номер: адресът е непълен, трябва да се пише на клиента". Don't invent a street; leave address1 as it is (only clean up).
+Judge small vs big with your knowledge of Greek places; when you really can't tell, treat it as big (problem) and say you're not sure.
+4. Floor, apartment and any remark that is not part of the street address — e.g. "2ος όροφος"/"2 ΟΡΟΦΟΣ" (2nd floor), "διαμέρισμα 5", "κατάστημα"/"магазин" (shop), "ισόγειο"/"партер" (ground floor), "καλέστε μετά τις 12"/"звъннете след 12", a landmark, opening hours — goes in round brackets at the END of address1, in the customer's words: "Unnamed road, Μαλεσίνα, Λαμία (κατάστημα, καλέστε μετά τις 12)" or "Οδός Αθηνάς 12 (ισόγειο)", "Χρυσοστόμου Σμύρνης 81 (2ος όροφος)". Never put them after a comma in the street part.
+5. When <openstreetmap> says the street was NOT FOUND for a Greek order, address1 may simply be a village or area name, not a street: apply rules 2–3 instead of reporting a missing street.
+</greece>
 Follow the team's past decisions in <lessons>: they show how the team wants addresses formatted and what they consider fine. When a lesson conflicts with these instructions, the lesson wins.`;
 const systemFor = (address1Only: boolean) => SYSTEM_TEXT.replace("{ADDRESS_LINES}", address1Only ? LINES_ONE : LINES_SPLIT);
 
@@ -244,7 +285,7 @@ export type ToCheck = {
 
 type Checked = { status: AddressCheckStatus; issues: AddressIssue[]; checks: AddressCheckItem[]; suggested: AddressFields | null; confidence: "high" | "medium" | "low" | null; error?: string };
 
-async function judge(items: ToCheck[], test: boolean, settings: MapchoSettings): Promise<Checked[]> {
+export async function judge(items: ToCheck[], test: boolean, settings: MapchoSettings): Promise<Checked[]> {
   const out: Checked[] = items.map(() => ({ status: "failed", issues: [], checks: [], suggested: null, confidence: null }));
   const withAddress = items.map((it, i) => [it, i] as const).filter(([it]) => it.address);
   for (const [it, i] of items.map((it, i) => [it, i] as const)) {
@@ -271,7 +312,8 @@ async function judge(items: ToCheck[], test: boolean, settings: MapchoSettings):
   const zips = new Map<number, PostcodeResult>();
   for (const [it, i] of withAddress) {
     const a = it.address!;
-    if (streets.get(i)?.found) zips.set(i, await postcodeFor(a.address1, a.city, a.countryCode));
+    // Greek postcodes are checked by Claude on the web (ELTA), not compared with OpenStreetMap.
+    if (streets.get(i)?.found && !deepCountry(a.countryCode)) zips.set(i, await postcodeFor(a.address1, a.city, a.countryCode));
   }
   const zipLine = (z: PostcodeResult | undefined) =>
     !z ? "unknown" : z.exact ? `this building's postcode is ${z.exact}` : z.street.length ? `the building isn't mapped; postcodes along this street: ${z.street.slice(0, 12).join(", ")}` : "unknown";
@@ -284,27 +326,46 @@ async function judge(items: ToCheck[], test: boolean, settings: MapchoSettings):
           ? `street "${r.street}" FOUND in ${a.city} as "${r.road}"${r.place && norm(r.place) !== norm(a.city) ? ` (OpenStreetMap places it in ${r.place})` : ""}`
           : `street "${r.street}" NOT FOUND in ${a.city}`;
 
-  for (let s = 0; s < withAddress.length; s += BATCH) {
-    const batch = withAddress.slice(s, s + BATCH);
+  const deep = (x: (typeof withAddress)[number]) => deepCountry(x[0].address!.countryCode);
+  const batches = [
+    ...chunk(withAddress.filter((x) => !deep(x)), BATCH).map((b) => ({ batch: b, research: false })),
+    ...chunk(withAddress.filter(deep), DEEP_BATCH).map((b) => ({ batch: b, research: true })),
+  ];
+  for (const { batch, research } of batches) {
     try {
-      const res = await ai.client.messages.parse({
-        model: ai.fastModel,
-        max_tokens: 6000,
-        output_config: { effort: "low", format: zodOutputFormat(Verdict) },
-        system,
-        messages: [
-          {
-            role: "user",
-            content: batch
-              .map(([it], k) => {
-                const hints = ruleHints(it.address!, settings.address1Only);
-                return `<order index="${k}" store="${it.shopName}" country="${it.address!.countryCode}">\n${FIELDS.map((f) => `${f}: ${it.address![f]}`).join("\n")}\n<rule_hints>${hints.join("; ") || "none"}</rule_hints>\n<openstreetmap>${osmLine(streets.get(batch[k][1]), it.address!)}; postcode: ${zipLine(zips.get(batch[k][1]))}</openstreetmap>\n</order>`;
-              })
-              .join("\n\n"),
-          },
-        ],
-      });
+      const messages: Anthropic.MessageParam[] = [
+        {
+          role: "user",
+          content: batch
+            .map(([it], k) => {
+              const hints = ruleHints(it.address!, settings.address1Only);
+              return `<order index="${k}" store="${it.shopName}" country="${it.address!.countryCode}"${research ? ' research="on"' : ""}>\n${FIELDS.map((f) => `${f}: ${it.address![f]}`).join("\n")}\n<rule_hints>${hints.join("; ") || "none"}</rule_hints>\n<openstreetmap>${osmLine(streets.get(batch[k][1]), it.address!)}; postcode: ${research ? "check it yourself on the web" : zipLine(zips.get(batch[k][1]))}</openstreetmap>\n</order>`;
+            })
+            .join("\n\n"),
+        },
+      ];
+      const ask = () =>
+        ai.client.messages.parse({
+          model: research ? DEEP_MODEL : ai.fastModel,
+          // Adaptive thinking (and, with research, search results) count here too: a cut-off answer fails the whole batch.
+          max_tokens: research ? 20000 : 16000, // above ~21k the SDK wants streaming
+          output_config: { effort: research ? "medium" : "low", format: zodOutputFormat(Verdict) },
+          system: research ? [...system, { type: "text" as const, text: DEEP_TEXT }] : system,
+          ...(research
+            ? { tools: [{ type: "web_search_20260318" as const, name: "web_search" as const, max_uses: 4 * batch.length }] }
+            : {}),
+          messages,
+        });
+      let res = await ask();
       logUsage("address", res);
+      // A long search turn can pause: send it back as it is and let it go on.
+      for (let n = 0; res.stop_reason === "pause_turn" && n < 4; n++) {
+        messages.push({ role: "assistant", content: res.content as Anthropic.ContentBlockParam[] });
+        res = await ask();
+        logUsage("address", res);
+      }
+      if (res.stop_reason === "refusal") throw new Error("Claude отказа да провери тези адреси.");
+      if (res.stop_reason === "max_tokens") throw new Error("Отговорът на Claude беше отрязан (твърде дълъг).");
       for (const r of res.parsed_output?.results ?? []) {
         const entry = batch[r.index];
         if (!entry) continue;
@@ -316,13 +377,33 @@ async function judge(items: ToCheck[], test: boolean, settings: MapchoSettings):
           .map((x) => ({ field: x.field, level: x.level, problem: cleanText(x.problem).slice(0, 240) }));
         // A suggestion equal to the address isn't one.
         let fix = r.suggested ? { ...it.address!, ...r.suggested, countryCode: it.address!.countryCode } : null;
+        // A phone number in address2 is no part of the address: it never goes into address1 (only into an empty phone field).
+        const phone2 = phoneOnly(it.address!.address2);
+        if (phone2) {
+          const digits = phone2.replace(/\D/g, "");
+          const base = fix ?? it.address!;
+          const address1 = base.address1
+            .replace(new RegExp(`[,;\\s]*\\+?${digits.split("").join("[\\s\\-/().]*")}`), "")
+            .replace(/[,;\s]+$/, "")
+            .trim();
+          fix = { ...base, address1, address2: "", phone: base.phone.trim() || phone2 };
+          for (let k = issues.length - 1; k >= 0; k--) if (issues[k].problem.replace(/\D/g, "").includes(digits)) issues.splice(k, 1);
+          issues.unshift({
+            field: "address2",
+            level: "format",
+            problem: it.address!.phone.trim()
+              ? `Адрес 2 е само телефон (${phone2}), а не част от адреса: махнат е. Телефонът на поръчката си остава ${it.address!.phone}.`
+              : `Адрес 2 е само телефон (${phone2}): преместен е в полето Телефон.`,
+          });
+        }
         // The integration reads only address1: never suggest keeping anything in address2.
         if (fix && settings.address1Only && fix.address2.trim()) fix = { ...fix, address1: `${fix.address1}, ${fix.address2}`.replace(/^, /, ""), address2: "" };
         const suggested = fix && hashOf(fix) !== hashOf(it.address!) ? fix : null;
         const checks: AddressCheckItem[] = r.checks.map((c) => ({ field: c.field, ok: c.ok, note: cleanText(c.note).slice(0, 200) }));
         // The street check, from OpenStreetMap itself (not Claude's words).
         const st = streets.get(i);
-        if (st) {
+        // With research, a street OpenStreetMap doesn't know isn't shown as a failure: Claude's web check says more.
+        if (st && !(research && !st.found)) {
           checks.unshift(
             st.found
               ? { field: "address1", ok: true, note: `Улицата „${st.road}“ съществува в ${it.address!.city} (OpenStreetMap)` }
@@ -334,7 +415,8 @@ async function judge(items: ToCheck[], test: boolean, settings: MapchoSettings):
             const again = await lookupStreet(newName, suggested!.city, suggested!.countryCode, suggested!.zip);
             if (again) checks.splice(1, 0, again.found ? { field: "address1", ok: true, note: `Предложената улица „${again.road}“ съществува в ${suggested!.city} (OpenStreetMap)` } : { field: "address1", ok: false, note: `И предложената улица „${newName}“ не е в OpenStreetMap` });
           }
-          if (!st.found && !issues.some((x) => x.field === "address1"))
+          // With research Claude checked the street on the web itself: its own issue (or none) stands.
+          if (!st.found && !research && !issues.some((x) => x.field === "address1"))
             issues.push({ field: "address1", level: "format", problem: `Не намерих улица „${st.street}“ в ${it.address!.city} (OpenStreetMap): провери как е изписана.` });
         }
         // The postcode against OpenStreetMap: the building's own when known, else the street's.
@@ -589,6 +671,53 @@ export async function forgetNote(id: string) {
 
 /* ───────────── Decisions ───────────── */
 
+type WriteNode = { note: string | null; cancelledAt: string | null; displayFulfillmentStatus: string; shippingAddress: ShopAddress | null };
+
+/** The order as it is now; throws when its address may no longer be changed. */
+async function orderForWrite(shop: ShopifyShop, orderId: string): Promise<WriteNode> {
+  const d = await shopifyQuery<{ order: WriteNode | null }>(
+    shop,
+    `query($id: ID!) { order(id: $id) { note cancelledAt displayFulfillmentStatus shippingAddress { firstName lastName company address1 address2 city zip province provinceCode countryCodeV2 phone } } }`,
+    { id: orderId },
+  );
+  const o = d.order;
+  if (!o) throw new Error("Поръчката не е намерена в Shopify.");
+  if (o.cancelledAt) throw new Error("Поръчката е отказана.");
+  if (o.displayFulfillmentStatus !== "UNFULFILLED") throw new Error("Поръчката вече е изпратена към склада: адресът не е сменен.");
+  return o;
+}
+
+/** Writes the address and the order's note (with a line about the change) in one go. */
+async function writeAddress(shop: ShopifyShop, orderId: string, a: AddressFields, note: string) {
+  await updateOrder(shop, orderId, {
+    note,
+    shippingAddress: {
+      firstName: a.firstName,
+      lastName: a.lastName,
+      company: a.company,
+      address1: a.address1,
+      address2: a.address2,
+      city: a.city,
+      zip: a.zip,
+      provinceCode: a.provinceCode,
+      countryCode: a.countryCode,
+      phone: a.phone,
+    },
+  });
+}
+
+const stamp = () =>
+  new Date().toLocaleString("en-GB", { timeZone: "Europe/Sofia", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const oneLine = (a: AddressFields) =>
+  [[a.firstName, a.lastName].filter((x) => x?.trim()).join(" "), a.company, a.address1, a.address2, [a.zip, a.city].filter((x) => x?.trim()).join(" "), a.province, a.countryCode, a.phone]
+    .map((x) => x?.trim())
+    .filter(Boolean)
+    .join(", ") || "empty";
+const changeLine = (by: string, from: AddressFields, to: AddressFields) =>
+  `[Shipping address changed · ${stamp()} · via Helpdesk (${by})]\nOld: ${oneLine(from)}\nNew: ${oneLine(to)}`;
+/** The order's note with one more line at the end (the team's own text stays as it is). */
+const withLine = (note: string | null, line: string) => [note?.trim(), line].filter(Boolean).join("\n\n");
+
 export async function applyAddress(id: string, fields: AddressFields, note: string | null) {
   const [row] = await db.select().from(addressChecks).where(eq(addressChecks.id, id));
   if (!row) throw new Error("Проверката не е намерена.");
@@ -598,31 +727,10 @@ export async function applyAddress(id: string, fields: AddressFields, note: stri
     const [shop] = row.shopId ? await db.select().from(shopifyShops).where(eq(shopifyShops.id, row.shopId)) : [];
     if (!shop) throw new Error("Магазинът вече не е свързан със Shopify.");
     // Write only over the address that was checked, and only before it ships.
-    const d = await shopifyQuery<{ order: OrderNode | null }>(
-      shop,
-      `query($id: ID!) { order(id: $id) { id name legacyResourceId createdAt tags cancelledAt displayFulfillmentStatus customer { firstName lastName } shippingAddress { firstName lastName company address1 address2 city zip province provinceCode countryCodeV2 phone } } }`,
-      { id: row.orderId },
-    );
-    const o = d.order;
-    if (!o) throw new Error("Поръчката не е намерена в Shopify.");
-    if (o.cancelledAt) throw new Error("Поръчката е отказана.");
-    if (o.displayFulfillmentStatus !== "UNFULFILLED") throw new Error("Поръчката вече е изпратена към склада: адресът не е сменен.");
+    const o = await orderForWrite(shop, row.orderId);
     if (!o.shippingAddress || hashOf(toFields(o.shippingAddress)) !== row.addressHash)
       throw new Error("Адресът в Shopify се е сменил след проверката. Натисни „Провери сега“ и виж пак.");
-    await updateOrder(shop, row.orderId, {
-      shippingAddress: {
-        firstName: final.firstName,
-        lastName: final.lastName,
-        company: final.company,
-        address1: final.address1,
-        address2: final.address2,
-        city: final.city,
-        zip: final.zip,
-        provinceCode: final.provinceCode,
-        countryCode: final.countryCode,
-        phone: final.phone,
-      },
-    });
+    await writeAddress(shop, row.orderId, final, withLine(o.note, changeLine("Mapi address check", toFields(o.shippingAddress), final)));
   }
   await db
     .update(addressChecks)
@@ -640,6 +748,28 @@ export async function dismissAddress(id: string, note: string | null) {
 /** Back to "to review" (an undo of "fine as is"). */
 export async function reopenAddress(id: string) {
   await db.update(addressChecks).set({ status: "issue", note: null, decidedAt: null }).where(and(eq(addressChecks.id, id), eq(addressChecks.status, "dismissed")));
+}
+
+/** Puts the order's first address back in Shopify (an undo of a change made from the app). */
+export async function revertAddress(id: string) {
+  const [row] = await db.select().from(addressChecks).where(eq(addressChecks.id, id));
+  if (!row) throw new Error("Проверката не е намерена.");
+  if (row.status !== "applied" || !row.final) throw new Error("Адресът не е сменян от приложението.");
+  if (!row.test) {
+    const [shop] = row.shopId ? await db.select().from(shopifyShops).where(eq(shopifyShops.id, row.shopId)) : [];
+    if (!shop) throw new Error("Магазинът вече не е свързан със Shopify.");
+    const o = await orderForWrite(shop, row.orderId);
+    if (!o.shippingAddress || hashOf(toFields(o.shippingAddress)) !== hashOf(row.final))
+      throw new Error("Адресът в Shopify е сменен и след това: оригиналът не е върнат, за да не изтрием по-новата промяна.");
+    const line = `[Shipping address restored to the original · ${stamp()} · via Helpdesk]\nRestored: ${oneLine(row.original)}\nRemoved: ${oneLine(row.final)}`;
+    await writeAddress(shop, row.orderId, row.original, withLine(o.note, line));
+  }
+  await db
+    .update(addressChecks)
+    .set({ status: "dismissed", manual: true, final: null, note: "Върнат е оригиналният адрес.", decidedAt: new Date(), addressHash: hashOf(row.original), error: null })
+    .where(eq(addressChecks.id, id));
+  const hit = listCache.get("all");
+  if (hit) hit.value = hit.value.map((o) => (o.orderId === row.orderId ? { ...o, address: row.original } : o));
 }
 
 /* ───────────── Test mode ───────────── */
@@ -754,7 +884,7 @@ export type ManualOrderItem = {
   customerName: string;
   address: AddressFields | null;
   /** What Мапи (or the team) last said about this order, if anything. */
-  check: { id: string; status: AddressCheckStatus; manual: boolean; issues: AddressIssue[]; suggested: AddressFields | null; final: AddressFields | null; note: string | null; decidedAt: string | null } | null;
+  check: { id: string; status: AddressCheckStatus; manual: boolean; issues: AddressIssue[]; suggested: AddressFields | null; final: AddressFields | null; original: AddressFields; note: string | null; decidedAt: string | null } | null;
 };
 
 const listCache = new Map<string, { at: number; value: ToCheck[] }>();
@@ -790,7 +920,7 @@ export async function listOrdersForTeam(fresh = false): Promise<{ orders: Manual
         customerName: f.customerName,
         address: f.address,
         check: c
-          ? { id: c.id, status: c.status, manual: c.manual, issues: c.issues, suggested: c.suggested, final: c.final, note: c.note, decidedAt: c.decidedAt?.toISOString() ?? null }
+          ? { id: c.id, status: c.status, manual: c.manual, issues: c.issues, suggested: c.suggested, final: c.final, original: c.original, note: c.note, decidedAt: c.decidedAt?.toISOString() ?? null }
           : null,
       };
     })
@@ -811,31 +941,10 @@ export async function decideByHand(orderId: string, fields: AddressFields | null
   if (final && !test) {
     const [shop] = it.shopId ? await db.select().from(shopifyShops).where(eq(shopifyShops.id, it.shopId)) : [];
     if (!shop) throw new Error("Магазинът вече не е свързан със Shopify.");
-    const d = await shopifyQuery<{ order: OrderNode | null }>(
-      shop,
-      `query($id: ID!) { order(id: $id) { id name legacyResourceId createdAt tags cancelledAt displayFulfillmentStatus customer { firstName lastName } shippingAddress { firstName lastName company address1 address2 city zip province provinceCode countryCodeV2 phone } } }`,
-      { id: orderId },
-    );
-    const o = d.order;
-    if (!o) throw new Error("Поръчката не е намерена в Shopify.");
-    if (o.cancelledAt) throw new Error("Поръчката е отказана.");
-    if (o.displayFulfillmentStatus !== "UNFULFILLED") throw new Error("Поръчката вече е изпратена към склада: адресът не е сменен.");
+    const o = await orderForWrite(shop, orderId);
     if (!o.shippingAddress || hashOf(toFields(o.shippingAddress)) !== hashOf(original))
       throw new Error("Адресът в Shopify се е сменил, докато го гледаше. Обнови списъка и виж пак.");
-    await updateOrder(shop, orderId, {
-      shippingAddress: {
-        firstName: final.firstName,
-        lastName: final.lastName,
-        company: final.company,
-        address1: final.address1,
-        address2: final.address2,
-        city: final.city,
-        zip: final.zip,
-        provinceCode: final.provinceCode,
-        countryCode: final.countryCode,
-        phone: final.phone,
-      },
-    });
+    await writeAddress(shop, orderId, final, withLine(o.note, changeLine("Orders page", original, final)));
   }
   const [prev] = await db.select().from(addressChecks).where(eq(addressChecks.orderId, orderId));
   const now = new Date();
@@ -849,9 +958,10 @@ export async function decideByHand(orderId: string, fields: AddressFields | null
     // After a write, the stored address is the new one, so the next scan doesn't check it again.
     ...(final ? { addressHash: hashOf(final) } : {}),
   };
+  let id = prev?.id;
   if (prev) await db.update(addressChecks).set(decision).where(eq(addressChecks.id, prev.id));
   else
-    await db.insert(addressChecks).values({
+    [{ id }] = await db.insert(addressChecks).values({
       test,
       shopId: it.shopId,
       storeId: it.storeId,
@@ -870,11 +980,12 @@ export async function decideByHand(orderId: string, fields: AddressFields | null
       confidence: null,
       checkedAt: now,
       ...decision,
-    });
+    }).returning({ id: addressChecks.id });
   if (final) {
     const hit = listCache.get("all");
     if (hit) hit.value = hit.value.map((o) => (o.orderId === orderId ? { ...o, address: final } : o));
   }
+  return { id: id!, original: prev?.original ?? original };
 }
 
 /* ───────────── The day: plan, to-dos and log ───────────── */

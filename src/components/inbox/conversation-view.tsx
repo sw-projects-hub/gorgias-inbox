@@ -141,7 +141,7 @@ export function ConversationView({
   return (
     <section className="flex min-w-0 flex-1 flex-col bg-zinc-50/50">
       {/* Header */}
-      <header className="shrink-0 border-b bg-background pt-3 pr-16 pb-2.5 pl-5">
+      <header className="shrink-0 border-b bg-background pt-3 pr-5 pb-2.5 pl-5">
         <div className="flex items-start gap-3">
           <Button
             variant="ghost"

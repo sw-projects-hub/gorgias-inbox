@@ -125,24 +125,24 @@ export function NotificationBell() {
       <PopoverTrigger
         aria-label={unseen ? `Известия · ${unseen} нови` : "Известия"}
         title="Известия"
-        // Top right of every page, over the page's own header.
+        // In the left rail, like the other rail buttons.
         className={cn(
-          "fixed top-2.5 right-3 z-40 flex size-9 items-center justify-center rounded-full bg-white text-zinc-700 shadow-md ring-1 ring-black/5 transition hover:bg-zinc-50 hover:text-zinc-950",
-          open && "bg-indigo-50 text-indigo-700 ring-indigo-200",
+          "relative flex size-10 items-center justify-center rounded-xl text-zinc-400 transition-colors hover:bg-white/10 hover:text-white",
+          open && "bg-white/15 text-white",
         )}
       >
         <Bell key={ring} className="size-[18px]" style={ring ? { animation: "bell-ring 0.9s ease-in-out both" } : undefined} />
         {unseen > 0 && (
           <span
             key={`b${unseen}`}
-            className="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-500 px-1 text-[10.5px] font-bold text-white ring-2 ring-white tabular-nums"
+            className="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-red-500 px-1 text-[10.5px] font-bold text-white ring-2 ring-zinc-950 tabular-nums"
             style={{ animation: "chat-pop 0.4s cubic-bezier(.3,1.6,.5,1) both" }}
           >
             {unseen > 99 ? "99+" : unseen}
           </span>
         )}
       </PopoverTrigger>
-      <PopoverContent side="bottom" align="end" sideOffset={8} collisionPadding={12} className="flex max-h-[var(--radix-popover-content-available-height)] w-[400px] flex-col p-0">
+      <PopoverContent side="right" align="start" sideOffset={10} collisionPadding={12} className="flex max-h-[var(--radix-popover-content-available-height)] w-[400px] flex-col p-0">
         <div className="flex items-center gap-2 px-4 pt-3.5 pb-2">
           <h2 className="text-[17px] font-bold tracking-tight">Известия</h2>
           <button

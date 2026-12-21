@@ -1,11 +1,11 @@
 import { asc, count, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { channels, gorgiasAccounts, stores } from "@/db/schema";
+import { channels, gorgiasAccounts, profileStores, stores } from "@/db/schema";
 import { getActiveProfile, listProfiles } from "@/lib/profiles";
 import { ProfilesSettings } from "./profiles-settings";
 
 export default async function ProfilesPage() {
-  const [profiles, active, storeRows] = await Promise.all([
+  const [profiles, active, storeRows, links] = await Promise.all([
     listProfiles(),
     getActiveProfile(),
     db
@@ -13,7 +13,6 @@ export default async function ProfilesPage() {
         id: stores.id,
         name: stores.name,
         color: stores.color,
-        profileId: stores.profileId,
         account: gorgiasAccounts.name,
         channels: count(channels.id),
       })
@@ -22,7 +21,9 @@ export default async function ProfilesPage() {
       .leftJoin(channels, eq(channels.storeId, stores.id))
       .groupBy(stores.id, gorgiasAccounts.name, gorgiasAccounts.createdAt)
       .orderBy(asc(gorgiasAccounts.createdAt), asc(stores.position), asc(stores.name)),
+    db.select().from(profileStores),
   ]);
+  const inProfiles = (storeId: string) => links.filter((l) => l.storeId === storeId).map((l) => l.profileId);
 
   return (
     <div className="mx-auto max-w-3xl px-6 py-8">
@@ -35,7 +36,7 @@ export default async function ProfilesPage() {
       </div>
       <ProfilesSettings
         profiles={profiles.map((p) => ({ id: p.id, name: p.name, color: p.color }))}
-        stores={storeRows.map((s) => ({ ...s, account: s.account ?? "Без акаунт" }))}
+        stores={storeRows.map((s) => ({ ...s, account: s.account ?? "Без акаунт", profileIds: inProfiles(s.id) }))}
         activeId={active?.id ?? null}
       />
     </div>

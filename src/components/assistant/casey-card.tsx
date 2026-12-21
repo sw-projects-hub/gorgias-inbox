@@ -9,7 +9,7 @@ import { INTENT_META, MOOD_META } from "@/lib/assistant/labels";
 import type { CaseInsight } from "@/lib/ai/assistant";
 import { cn } from "@/lib/utils";
 import { Robot } from "./robot";
-import { CaseyModeToggle } from "./casey-mode";
+import { CallCaseyButton } from "./casey-mode";
 import { askComposerForDraft } from "./casey-events";
 
 /* The side panel only shows on wide screens (2xl); below that Кейси floats over the conversation. */
@@ -38,7 +38,7 @@ export function CaseyCard({
   aiEnabled: boolean;
   compact?: boolean;
   onDraft?: () => void;
-  /** Кейси mode was just switched on (the sheet closes so the popup shows). */
+  /** Кейси was called to this case (the sheet closes so her screen shows). */
   onModeOn?: () => void;
 }) {
   const [insight, setInsight] = useState<CaseInsight | null>(null);
@@ -105,7 +105,7 @@ export function CaseyCard({
           <div className="text-[13px] font-semibold">Кейси</div>
           <div className="text-[11px] text-muted-foreground">{loading ? "Чета разговора…" : asking ? "Мисля…" : "AI асистент"}</div>
         </div>
-        <CaseyModeToggle onTurnedOn={onModeOn} />
+        <CallCaseyButton conversationId={conversationId} onCalled={onModeOn} />
         {!loading && (
           <button
             type="button"
