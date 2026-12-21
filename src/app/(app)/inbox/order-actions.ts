@@ -19,7 +19,7 @@ import {
 type Result<T = null> = { ok: true; data: T } | { ok: false; error: string };
 
 const gid = (kind: string) => z.string().regex(new RegExp(`^gid://shopify/${kind}/\\d+$`));
-const STAFF_NOTE = "Променено от Helpdesk";
+const STAFF_NOTE = "Changed via Helpdesk";
 
 async function withShop<T>(shopId: string, fn: (shop: NonNullable<Awaited<ReturnType<typeof getShop>>>) => Promise<T>, write = true): Promise<Result<T>> {
   try {

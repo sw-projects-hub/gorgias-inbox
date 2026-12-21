@@ -6,6 +6,7 @@ import {
   Check,
   CircleDashed,
   ExternalLink,
+  History,
   Loader2,
   PenLine,
   RefreshCw,
@@ -13,6 +14,7 @@ import {
   Sparkles,
   ThumbsUp,
   TriangleAlert,
+  Undo2,
   Wand2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,7 +22,7 @@ import { MapiIcon } from "@/components/mapcho/mapi-icon";
 import type { AddressFields } from "@/db/schema";
 import type { ManualOrderItem } from "@/lib/mapcho/service";
 import { cn } from "@/lib/utils";
-import { loadTeamOrders, saveByHand } from "../actions";
+import { loadTeamOrders, revertToOriginal, saveByHand } from "../actions";
 import { flag, MapPreview } from "../mapcho-parts";
 
 type View = "todo" | "mapi" | "unchecked" | "done" | "all";
@@ -155,7 +157,11 @@ export function OrdersBoard({
     orders.filter((o) => shopKey(o) === id && inView(o)).length;
 
   // After a decision: mark it here at once, then move on to the next order of the same list.
-  const onDecided = (o: ManualOrderItem, final: AddressFields | null) => {
+  const onDecided = (
+    o: ManualOrderItem,
+    final: AddressFields | null,
+    saved: { id: string; original: AddressFields },
+  ) => {
     const next =
       shown[shown.findIndex((x) => x.orderId === o.orderId) + 1] ?? null;
     setData(
@@ -168,12 +174,13 @@ export function OrdersBoard({
                   ...x,
                   address: final ?? x.address,
                   check: {
-                    id: x.check?.id ?? "",
+                    id: saved.id,
                     status: final ? "applied" : "dismissed",
                     manual: true,
                     issues: x.check?.issues ?? [],
                     suggested: x.check?.suggested ?? null,
                     final,
+                    original: saved.original,
                     note: null,
                     decidedAt: new Date().toISOString(),
                   },
@@ -184,6 +191,30 @@ export function OrdersBoard({
     );
     if (view !== "all" && view !== "done") setOpenId(next?.orderId ?? null);
   };
+
+  // After "Върни оригинала": the order shows its first address again and stays open.
+  const onReverted = (o: ManualOrderItem) =>
+    setData(
+      (d) =>
+        d && {
+          ...d,
+          orders: d.orders.map((x) =>
+            x.orderId === o.orderId && x.check
+              ? {
+                  ...x,
+                  address: x.check.original,
+                  check: {
+                    ...x.check,
+                    status: "dismissed",
+                    final: null,
+                    note: "Върнат е оригиналният адрес.",
+                    decidedAt: new Date().toISOString(),
+                  },
+                }
+              : x,
+          ),
+        },
+    );
 
   return (
     <div className="flex min-w-0 flex-1 overflow-hidden">
@@ -357,6 +388,7 @@ export function OrdersBoard({
             look={look}
             test={test}
             onDecided={onDecided}
+            onReverted={onReverted}
           />
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-2 p-10 text-center text-sm text-muted-foreground">
@@ -407,11 +439,17 @@ function Editor({
   look,
   test,
   onDecided,
+  onReverted,
 }: {
   o: ManualOrderItem;
   look: "mapcho" | "google";
   test: boolean;
-  onDecided: (o: ManualOrderItem, final: AddressFields | null) => void;
+  onDecided: (
+    o: ManualOrderItem,
+    final: AddressFields | null,
+    saved: { id: string; original: AddressFields },
+  ) => void;
+  onReverted: (o: ManualOrderItem) => void;
 }) {
   const now = o.address ?? { ...EMPTY };
   const [draft, setDraft] = useState<AddressFields>(now);
@@ -438,7 +476,7 @@ function Editor({
             : "Адресът е записан в Shopify"
           : "Отбелязано: адресът е наред",
       );
-      onDecided(o, final);
+      onDecided(o, final, { id: r.id, original: r.original });
     });
 
   return (
@@ -473,6 +511,10 @@ function Editor({
         </div>
         <StatusPill o={o} />
       </div>
+
+      {o.check?.status === "applied" && o.check.final && (
+        <OriginalBox o={o} test={test} onReverted={onReverted} />
+      )}
 
       {tip && (
         <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3 text-sm">
@@ -592,6 +634,82 @@ function Editor({
           {test ? "Запиши (тест)" : "Запиши в Shopify"}
         </Button>
       </div>
+    </div>
+  );
+}
+
+/** The address before the app changed it, with a way back (written to Shopify, with a line in the order's note). */
+function OriginalBox({
+  o,
+  test,
+  onReverted,
+}: {
+  o: ManualOrderItem;
+  test: boolean;
+  onReverted: (o: ManualOrderItem) => void;
+}) {
+  const [sure, setSure] = useState(false);
+  const [pending, start] = useTransition();
+  const a = o.check!.original;
+  const line = [
+    [a.firstName, a.lastName].filter(Boolean).join(" "),
+    a.address1,
+    a.address2,
+    [a.zip, a.city].filter(Boolean).join(" "),
+    a.phone,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const revert = () =>
+    start(async () => {
+      const r = await revertToOriginal(o.check!.id);
+      if (!r.ok) return void toast.error(r.error);
+      toast.success(
+        test
+          ? "Върнат (тест: Shopify не е пипан)"
+          : "Оригиналният адрес е върнат в Shopify",
+      );
+      onReverted(o);
+    });
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-sm">
+      <History className="mt-0.5 size-4 shrink-0 text-amber-700" />
+      <div className="min-w-0 flex-1">
+        <div className="font-medium text-amber-900">
+          Оригинален адрес (преди промяната)
+        </div>
+        <div className="mt-0.5 text-amber-900/80">{line || "—"}</div>
+      </div>
+      {sure ? (
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={pending}
+            onClick={() => setSure(false)}
+          >
+            Отказ
+          </Button>
+          <Button
+            size="sm"
+            className="bg-amber-600 hover:bg-amber-700"
+            disabled={pending}
+            onClick={revert}
+          >
+            {pending ? <Loader2 className="animate-spin" /> : <Undo2 />}
+            {test ? "Да, върни (тест)" : "Да, върни в Shopify"}
+          </Button>
+        </div>
+      ) : (
+        <Button
+          size="sm"
+          variant="outline"
+          className="shrink-0 border-amber-200 bg-white"
+          onClick={() => setSure(true)}
+        >
+          <Undo2 /> Върни оригинала
+        </Button>
+      )}
     </div>
   );
 }

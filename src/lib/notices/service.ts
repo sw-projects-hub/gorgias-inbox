@@ -214,11 +214,19 @@ export async function lastScan(test = false) {
 
 export const isScanning = () => !!scanning;
 
-export async function listNotices(test: boolean) {
+/** The last two weeks of notices; with `storeIds` (the chosen profile's stores) only theirs. */
+export async function listNotices(test: boolean, storeIds?: Set<string> | null) {
+  if (storeIds && !storeIds.size) return [];
   return db
     .select()
     .from(deliveryNotices)
-    .where(and(eq(deliveryNotices.test, test), gt(deliveryNotices.createdAt, new Date(Date.now() - 14 * DAY))))
+    .where(
+      and(
+        eq(deliveryNotices.test, test),
+        gt(deliveryNotices.createdAt, new Date(Date.now() - 14 * DAY)),
+        storeIds ? inArray(deliveryNotices.storeId, [...storeIds]) : undefined,
+      ),
+    )
     .orderBy(desc(deliveryNotices.createdAt))
     .limit(500);
 }

@@ -21,6 +21,7 @@ import {
   Trophy,
   X,
   Zap,
+  CalendarRange,
 } from "lucide-react";
 import { toast } from "sonner";
 import { caseyDueReminders, caseyRun, caseySnooze } from "@/app/(app)/assistant/actions";
@@ -28,11 +29,11 @@ import { markSpam, setStatus } from "@/app/(app)/inbox/actions";
 import type { CaseyOrder, CaseyQueueItem } from "@/lib/ai/assistant";
 import type { ChannelType } from "@/db/schema";
 import type { LinkedIdentity } from "@/lib/links/service";
-import { setCaseyMode, useCaseyMode } from "@/lib/assistant/casey-mode-pref";
+import { callCasey, setCaseyMode, useCaseyCall, useCaseyMode } from "@/lib/assistant/casey-mode-pref";
 import {
   caseyAfter,
   markDone,
-  periodStart,
+  periodBounds,
   saveSession,
   saveSettings,
   updateSession,
@@ -48,6 +49,7 @@ import { Robot } from "./robot";
 import { CaseyModePopup, type RunInfo } from "./casey-mode";
 import { queueDraftFor } from "./casey-events";
 import { PlanBuilder } from "./casey-plan";
+import { DateRangeFields, defaultRange, rangeLabel } from "./casey-dates";
 import type { PlanStep } from "@/lib/assistant/casey-plan";
 
 /* ───────────── Shared frame ───────────── */
@@ -64,11 +66,11 @@ function Frame({ children, onClose, wide }: { children: React.ReactNode; onClose
     return () => window.removeEventListener("keydown", onKey, { capture: true });
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal aria-label="Кейси мод">
-      <div className="absolute inset-0 bg-zinc-950/50 backdrop-blur-sm" style={{ animation: "casey-fade 0.25s ease-out both" }} />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 text-white" role="dialog" aria-modal aria-label="Кейси мод">
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,#3b1d6e_0%,#1b1233_45%,#0f0b1f_100%)]" style={{ animation: "casey-fade 0.25s ease-out both" }} />
       <div
         className={cn(
-          "relative max-h-[92vh] w-full overflow-y-auto rounded-[28px] bg-white shadow-2xl ring-1 ring-violet-200",
+          "relative max-h-[92vh] w-full overflow-y-auto rounded-[28px] bg-white/[0.04] shadow-2xl ring-1 ring-white/10 backdrop-blur-xl",
           wide ? "max-w-3xl" : "max-w-xl",
         )}
         style={{ animation: "casey-pop 0.5s cubic-bezier(.2,.9,.25,1.1) both" }}
@@ -76,7 +78,7 @@ function Frame({ children, onClose, wide }: { children: React.ReactNode; onClose
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 z-10 rounded-full p-1.5 text-zinc-500 hover:bg-black/5"
+          className="absolute top-4 right-4 z-10 rounded-full p-1.5 text-white/60 hover:bg-white/10"
           aria-label="Изключи Кейси мод (Esc)"
           title="Изключи Кейси мод (Esc)"
         >
@@ -139,13 +141,16 @@ function Setup({ session, onStart, onClose }: { session: CaseySession | null; on
 
   const set = (patch: Partial<CaseySettings>) => saveSettings({ ...settings, ...patch });
 
+  const { since, until } = periodBounds(settings);
+
   // How many cases the choice gives (no reading by Кейси yet: that's on start).
   useEffect(() => {
     let alive = true;
     const t = setTimeout(() => {
       caseyRun({
         order: settings.order,
-        since: periodStart(settings.period),
+        since,
+        until,
         storeOrder: settings.storeOrder,
         analyze: false,
         only: settings.only ?? null,
@@ -160,7 +165,7 @@ function Setup({ session, onStart, onClose }: { session: CaseySession | null; on
       alive = false;
       clearTimeout(t);
     };
-  }, [settings.order, settings.period, settings.storeOrder, settings.only]);
+  }, [settings.order, since, until, settings.storeOrder, settings.only]);
 
   // Stores in the agent's order (new ones at the end).
   const stores = useMemo(() => {
@@ -185,7 +190,8 @@ function Setup({ session, onStart, onClose }: { session: CaseySession | null; on
     setError(null);
     const r = await caseyRun({
       order: settings.order,
-      since: periodStart(settings.period),
+      since,
+      until,
       storeOrder: settings.storeOrder,
       analyze: settings.order === "urgent",
       only: settings.only ?? null,
@@ -214,13 +220,13 @@ function Setup({ session, onStart, onClose }: { session: CaseySession | null; on
       <div className="relative flex items-center gap-4 px-6 pt-6">
         <Robot mood={starting ? "thinking" : "idle"} wave={!starting} className="w-24 shrink-0" />
         <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-white">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white">
             <Sparkles className="size-3" /> Кейси мод
           </div>
           <h2 className="mt-1.5 text-xl font-bold tracking-tight">
             {starting ? "Подреждам кейсовете…" : planMode ? "Какъв е планът за днес?" : "Как да минем кейсовете?"}
           </h2>
-          <p className="text-[13px] text-zinc-600">
+          <p className="text-[13px] text-white/70">
             {starting && settings.order === "urgent"
               ? "Чета новите, за да знам кои са най-спешни. Отнема малко."
               : planMode
@@ -231,7 +237,7 @@ function Setup({ session, onStart, onClose }: { session: CaseySession | null; on
       </div>
 
       <div className="relative space-y-5 px-6 pt-5 pb-6">
-        <div className="flex rounded-full bg-zinc-100 p-1 text-[12.5px] font-semibold" role="tablist">
+        <div className="flex rounded-full bg-white/[0.08] p-1 text-[12.5px] font-semibold" role="tablist">
           {(
             [
               { id: "plan", icon: ListChecks, label: "План за действие" },
@@ -250,7 +256,7 @@ function Setup({ session, onStart, onClose }: { session: CaseySession | null; on
               onClick={() => set({ mode: t.id })}
               className={cn(
                 "flex flex-1 items-center justify-center gap-1.5 rounded-full py-1.5 transition",
-                (settings.mode ?? "plan") === t.id ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800",
+                (settings.mode ?? "plan") === t.id ? "bg-white/15 text-white shadow-sm" : "text-white/55 hover:text-white",
               )}
             >
               <t.icon className="size-3.5" /> {t.label}
@@ -279,7 +285,7 @@ function Setup({ session, onStart, onClose }: { session: CaseySession | null; on
         {!planMode && (
           <>
             <section className="space-y-2">
-              <h3 className="text-[12px] font-semibold tracking-wide text-zinc-500 uppercase">Ред</h3>
+              <h3 className="text-[12px] font-semibold tracking-wide text-white/60 uppercase">Ред</h3>
               <div className="grid grid-cols-2 gap-2">
                 {ORDERS.map((o) => (
                   <button
@@ -288,13 +294,13 @@ function Setup({ session, onStart, onClose }: { session: CaseySession | null; on
                     onClick={() => set({ order: o.id })}
                     className={cn(
                       "flex items-start gap-2.5 rounded-2xl p-3 text-left ring-1 transition hover:-translate-y-0.5",
-                      settings.order === o.id ? "bg-violet-50 ring-2 ring-violet-500" : "bg-white ring-zinc-200 hover:ring-zinc-300",
+                      settings.order === o.id ? "bg-violet-500/20 ring-2 ring-violet-400" : "bg-white/[0.06] ring-white/10 hover:ring-white/25",
                     )}
                   >
                     <span className="text-xl leading-none">{o.emoji}</span>
                     <span>
                       <span className="block text-[13px] font-semibold">{o.title}</span>
-                      <span className="block text-[11.5px] text-zinc-500">{o.hint}</span>
+                      <span className="block text-[11.5px] text-white/60">{o.hint}</span>
                     </span>
                   </button>
                 ))}
@@ -302,7 +308,7 @@ function Setup({ session, onStart, onClose }: { session: CaseySession | null; on
             </section>
 
             <section className="space-y-2">
-              <h3 className="text-[12px] font-semibold tracking-wide text-zinc-500 uppercase">Период</h3>
+              <h3 className="text-[12px] font-semibold tracking-wide text-white/60 uppercase">Период</h3>
               <div className="flex flex-wrap gap-1.5">
                 {PERIODS.map((p) => (
                   <button
@@ -311,27 +317,41 @@ function Setup({ session, onStart, onClose }: { session: CaseySession | null; on
                     onClick={() => set({ period: p.id })}
                     className={cn(
                       "rounded-full px-3 py-1.5 text-[12.5px] font-medium ring-1 transition",
-                      settings.period === p.id ? "bg-zinc-900 text-white ring-zinc-900" : "bg-white text-zinc-700 ring-zinc-200 hover:ring-zinc-300",
+                      settings.period === p.id ? "bg-white text-zinc-900 ring-white" : "bg-white/[0.06] text-white/80 ring-white/10 hover:ring-white/25",
                     )}
                   >
                     {p.label}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => set({ period: "custom", range: settings.range ?? defaultRange() })}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium ring-1 transition",
+                    settings.period === "custom" ? "bg-white text-zinc-900 ring-white" : "bg-white/[0.06] text-white/80 ring-white/10 hover:ring-white/25",
+                  )}
+                >
+                  <CalendarRange className="size-3.5" />
+                  {settings.period === "custom" && settings.range ? rangeLabel(settings.range) : "Избери дати"}
+                </button>
               </div>
+              {settings.period === "custom" && (
+                <DateRangeFields value={settings.range ?? defaultRange()} onChange={(range) => set({ period: "custom", range })} />
+              )}
             </section>
           </>
         )}
 
         {!planMode && (
           <section className="space-y-2">
-            <h3 className="text-[12px] font-semibold tracking-wide text-zinc-500 uppercase">Магазин</h3>
+            <h3 className="text-[12px] font-semibold tracking-wide text-white/60 uppercase">Магазин</h3>
             <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
                 onClick={() => set({ only: null })}
                 className={cn(
                   "rounded-full px-3 py-1.5 text-[12.5px] font-medium ring-1 transition",
-                  !settings.only ? "bg-zinc-900 text-white ring-zinc-900" : "bg-white text-zinc-700 ring-zinc-200 hover:ring-zinc-300",
+                  !settings.only ? "bg-white text-zinc-900 ring-white" : "bg-white/[0.06] text-white/80 ring-white/10 hover:ring-white/25",
                 )}
               >
                 Всички
@@ -347,13 +367,13 @@ function Setup({ session, onStart, onClose }: { session: CaseySession | null; on
                       onClick={() => set({ only: on ? null : st.id })}
                       className={cn(
                         "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium ring-1 transition",
-                        on ? "bg-zinc-900 text-white ring-zinc-900" : "bg-white text-zinc-700 ring-zinc-200 hover:ring-zinc-300",
+                        on ? "bg-white text-zinc-900 ring-white" : "bg-white/[0.06] text-white/80 ring-white/10 hover:ring-white/25",
                         !st.count && !on && "opacity-50",
                       )}
                     >
                       <span className="size-2 rounded-full" style={{ background: st.color ?? "#a1a1aa" }} />
                       {st.name}
-                      <span className={cn("tabular-nums", on ? "text-white/70" : "text-zinc-400")}>{st.count}</span>
+                      <span className={cn("tabular-nums", on ? "text-zinc-500" : "text-white/45")}>{st.count}</span>
                     </button>
                   );
                 })}
@@ -366,11 +386,11 @@ function Setup({ session, onStart, onClose }: { session: CaseySession | null; on
         {!planMode && settings.order === "stores" && !settings.only && (
           <section className="space-y-2">
             <div className="flex items-center justify-between">
-              <h3 className="text-[12px] font-semibold tracking-wide text-zinc-500 uppercase">Ред на магазините</h3>
-              <span className="text-[11px] text-zinc-400">влачи или ползвай стрелките</span>
+              <h3 className="text-[12px] font-semibold tracking-wide text-white/60 uppercase">Ред на магазините</h3>
+              <span className="text-[11px] text-white/45">влачи или ползвай стрелките</span>
             </div>
             <StoreOrderList stores={stores} onMove={move} empty={!stores.length && !loading} />
-            <label className="flex cursor-pointer items-center gap-2 pt-1 text-[12.5px] text-zinc-700">
+            <label className="flex cursor-pointer items-center gap-2 pt-1 text-[12.5px] text-white/80">
               <input
                 type="checkbox"
                 checked={settings.storeSplash}
@@ -382,7 +402,7 @@ function Setup({ session, onStart, onClose }: { session: CaseySession | null; on
           </section>
         )}
 
-        {!planMode && error && <p className="rounded-xl bg-amber-50 px-3 py-2 text-[12.5px] text-amber-900 ring-1 ring-amber-200">{error}</p>}
+        {!planMode && error && <p className="rounded-xl bg-amber-400/10 px-3 py-2 text-[12.5px] text-amber-100 ring-1 ring-amber-400/30">{error}</p>}
 
         {!planMode && (
           <button
@@ -526,26 +546,26 @@ function StoreOrderList({ stores, onMove, empty }: { stores: StoreRow[]; onMove:
               touchAction: "none",
             }}
             className={cn(
-              "relative flex items-center gap-2 rounded-xl bg-white px-2 py-1.5 ring-1",
-              dragging ? "z-10 cursor-grabbing shadow-xl shadow-violet-500/25 ring-2 ring-violet-400" : "cursor-grab ring-zinc-200 hover:ring-zinc-300",
+              "relative flex items-center gap-2 rounded-xl bg-white/[0.06] px-2 py-1.5 ring-1",
+              dragging ? "z-10 cursor-grabbing shadow-xl shadow-violet-500/25 ring-2 ring-violet-400" : "cursor-grab ring-white/10 hover:ring-white/25",
               !s.count && !dragging && "opacity-55",
             )}
             title={s.count ? undefined : "Няма чакащи кейсове в този период"}
           >
-            <GripVertical className={cn("size-3.5", dragging ? "text-violet-500" : "text-zinc-400")} />
-            <span className={cn("w-4 text-[11px] font-semibold tabular-nums transition-colors", dragging ? "text-violet-600" : "text-zinc-400")}>
+            <GripVertical className={cn("size-3.5", dragging ? "text-violet-300" : "text-white/45")} />
+            <span className={cn("w-4 text-[11px] font-semibold tabular-nums transition-colors", dragging ? "text-violet-300" : "text-white/45")}>
               {shown + 1}
             </span>
             <span className="size-2 rounded-full" style={{ background: s.color ?? "#a1a1aa" }} />
             <span className="flex-1 truncate text-[13px] font-medium">{s.name}</span>
-            <span className={cn("rounded-full px-1.5 text-[11px] tabular-nums", s.count ? "bg-zinc-100 text-zinc-600" : "text-zinc-400")}>
+            <span className={cn("rounded-full px-1.5 text-[11px] tabular-nums", s.count ? "bg-white/[0.08] text-white/70" : "text-white/45")}>
               {s.count || "0 ✓"}
             </span>
             <button
               type="button"
               onClick={() => onMove(i, i - 1)}
               disabled={i === 0 || !!drag}
-              className="rounded p-0.5 text-zinc-500 hover:bg-zinc-100 disabled:opacity-30"
+              className="rounded p-0.5 text-white/60 hover:bg-white/10 disabled:opacity-30"
               aria-label="Нагоре"
             >
               <ArrowUp className="size-3.5" />
@@ -554,7 +574,7 @@ function StoreOrderList({ stores, onMove, empty }: { stores: StoreRow[]; onMove:
               type="button"
               onClick={() => onMove(i, i + 1)}
               disabled={i === stores.length - 1 || !!drag}
-              className="rounded p-0.5 text-zinc-500 hover:bg-zinc-100 disabled:opacity-30"
+              className="rounded p-0.5 text-white/60 hover:bg-white/10 disabled:opacity-30"
               aria-label="Надолу"
             >
               <ArrowDown className="size-3.5" />
@@ -566,7 +586,7 @@ function StoreOrderList({ stores, onMove, empty }: { stores: StoreRow[]; onMove:
       {drag && (
         <li
           aria-hidden
-          className="pointer-events-none absolute inset-x-0 rounded-xl border-2 border-dashed border-violet-300 bg-violet-50/60"
+          className="pointer-events-none absolute inset-x-0 rounded-xl border-2 border-dashed border-violet-400/50 bg-violet-500/10"
           style={{
             top: target * drag.rowH,
             height: drag.rowH - 4,
@@ -574,7 +594,7 @@ function StoreOrderList({ stores, onMove, empty }: { stores: StoreRow[]; onMove:
           }}
         />
       )}
-      {empty && <li className="text-[12.5px] text-zinc-500">Няма магазини.</li>}
+      {empty && <li className="text-[12.5px] text-white/60">Няма магазини.</li>}
     </ol>
   );
 }
@@ -612,36 +632,37 @@ function StoreSplash({
     };
   }, [onGo]);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal aria-label="Следващ магазин" onClick={onGo}>
-      <div className="absolute inset-0 bg-zinc-950/55 backdrop-blur-sm" style={{ animation: "casey-fade 0.25s ease-out both" }} />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 text-white" role="dialog" aria-modal aria-label="Следващ магазин" onClick={onGo}>
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,#3b1d6e_0%,#1b1233_45%,#0f0b1f_100%)]" style={{ animation: "casey-fade 0.25s ease-out both" }} />
+      <div className="pointer-events-none absolute top-1/2 left-1/2 size-[520px] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-25 blur-3xl" style={{ background: color ?? "#8b5cf6" }} />
       <Confetti />
       <div
-        className="relative w-full max-w-md overflow-hidden rounded-[28px] bg-white p-7 text-center shadow-2xl"
+        className="relative w-full max-w-md p-7 text-center"
         style={{
           animation: "casey-pop 0.55s cubic-bezier(.2,.9,.25,1.2) both",
         }}
       >
-        <div className="absolute inset-x-0 top-0 h-2" style={{ background: color ?? "#8b5cf6" }} />
-        <Robot mood="talking" wave emotion="happy" className="mx-auto w-28" />
+        <Robot mood="talking" wave emotion="happy" className="mx-auto w-36" />
         {!first && prev && (
-          <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[12.5px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+          <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-400/15 px-3 py-1 text-[12.5px] font-semibold text-emerald-200 ring-1 ring-emerald-400/30">
             ✅ {prev} е готов!
           </div>
         )}
-        <div className="mt-3 text-[13px] font-medium text-zinc-500">{first ? "Започваме с" : "Следващ магазин"}</div>
-        <div className="mt-1 flex items-center justify-center gap-2 text-2xl font-bold tracking-tight">
-          <Store className="size-6" style={{ color: color ?? "#8b5cf6" }} />
+        <div className="mt-4 text-[14px] font-medium text-white/60">{first ? "Започваме с" : "Следващ магазин"}</div>
+        <div className="mt-1 flex items-center justify-center gap-2.5 text-[32px] font-bold tracking-tight">
+          <Store className="size-7" style={{ color: color ?? "#8b5cf6" }} />
           {store}
         </div>
-        <div className="mt-1 text-[13px] text-zinc-600">
+        <div className="mt-1 text-[14px] text-white/70">
           {count} {count === 1 ? "кейс" : "кейса"} чакат
         </div>
         <button
           type="button"
-          className="mt-5 inline-flex items-center gap-1.5 rounded-full bg-zinc-900 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-600"
+          className="mt-6 inline-flex items-center gap-1.5 rounded-full bg-white px-5 py-2.5 text-[14px] font-semibold text-zinc-900 shadow-lg shadow-violet-900/40 transition hover:bg-violet-200"
         >
           Давай <ArrowRight className="size-4" />
         </button>
+        <div className="mt-3 text-[11.5px] text-white/40">Enter или → · продължава само след малко</div>
       </div>
     </div>
   );
@@ -678,39 +699,39 @@ function StepSplash({
     return () => window.removeEventListener("keydown", onKey, { capture: true });
   }, [onGo, onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal aria-label={`Стъпка ${at + 1}: ${step.title}`}>
-      <div className="absolute inset-0 bg-zinc-950/55 backdrop-blur-sm" style={{ animation: "casey-fade 0.25s ease-out both" }} />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 text-white" role="dialog" aria-modal aria-label={`Стъпка ${at + 1}: ${step.title}`}>
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,#3b1d6e_0%,#1b1233_45%,#0f0b1f_100%)]" style={{ animation: "casey-fade 0.25s ease-out both" }} />
       {!first && <Confetti />}
       <div
-        className="relative w-full max-w-md overflow-hidden rounded-[28px] bg-white p-6 shadow-2xl"
+        className="relative w-full max-w-md p-6"
         style={{ animation: "casey-pop 0.55s cubic-bezier(.2,.9,.25,1.2) both" }}
       >
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 rounded-full p-1.5 text-zinc-500 hover:bg-black/5"
+          className="fixed top-4 right-6 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] text-white/75 hover:bg-white/10 hover:text-white"
           aria-label="Изключи Кейси мод (Esc)"
         >
-          <X className="size-4" />
+          <X className="size-4" /> Изход <kbd className="rounded bg-white/10 px-1 text-[10.5px]">Esc</kbd>
         </button>
         <div className="text-center">
-          <Robot mood="talking" wave emotion="happy" className="mx-auto w-24" />
+          <Robot mood="talking" wave emotion="happy" className="mx-auto w-32" />
           {!first && (
-            <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[12.5px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+            <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-400/15 px-3 py-1 text-[12.5px] font-semibold text-emerald-200 ring-1 ring-emerald-400/30">
               ✅ {steps[at - 1].title}: готово!
             </div>
           )}
-          <div className="mt-3 text-[12.5px] font-medium text-zinc-500">
+          <div className="mt-3 text-[13px] font-medium text-white/60">
             {first ? "Започваме" : "Следва"} · стъпка {at + 1} от {steps.length}
           </div>
-          <div className="mt-0.5 text-2xl font-bold tracking-tight">
+          <div className="mt-1 text-[28px] font-bold tracking-tight">
             {step.emoji} {step.title}
           </div>
-          <div className="mt-1 text-[13px] text-zinc-600">
+          <div className="mt-1 text-[13.5px] text-white/70">
             {left} {left === 1 ? "кейс" : "кейса"} · {step.why}
           </div>
         </div>
-        <ol className="mt-5 space-y-1">
+        <ol className="mt-6 space-y-1 rounded-2xl bg-white/[0.06] p-2 ring-1 ring-white/10 backdrop-blur-md">
           {steps.map((st, i) => {
             const finished = st.ids.filter((x) => done.includes(x)).length;
             const state = i < at ? "done" : i === at ? "now" : "later";
@@ -719,13 +740,13 @@ function StepSplash({
                 key={st.key}
                 className={cn(
                   "flex items-center gap-2.5 rounded-xl px-3 py-1.5 text-[12.5px]",
-                  state === "now" ? "bg-violet-50 font-semibold text-violet-900 ring-1 ring-violet-200" : state === "done" ? "text-zinc-400" : "text-zinc-600",
+                  state === "now" ? "bg-violet-500/20 font-semibold text-white ring-1 ring-violet-400/40" : state === "done" ? "text-white/40" : "text-white/75",
                 )}
               >
                 <span
                   className={cn(
                     "flex size-5 shrink-0 items-center justify-center rounded-full text-[10.5px] font-bold",
-                    state === "done" ? "bg-emerald-500 text-white" : state === "now" ? "bg-violet-600 text-white" : "bg-zinc-100 text-zinc-500",
+                    state === "done" ? "bg-emerald-500 text-white" : state === "now" ? "bg-violet-500 text-white" : "bg-white/10 text-white/60",
                   )}
                 >
                   {state === "done" ? <Check className="size-3" strokeWidth={3} /> : i + 1}
@@ -742,7 +763,7 @@ function StepSplash({
           type="button"
           onClick={onGo}
           autoFocus
-          className="mt-5 flex w-full items-center justify-center gap-1.5 rounded-2xl bg-zinc-900 py-3 text-[14px] font-semibold text-white hover:bg-violet-600"
+          className="mt-5 flex w-full items-center justify-center gap-1.5 rounded-2xl bg-white py-3 text-[14px] font-semibold text-zinc-900 shadow-lg shadow-violet-900/40 transition hover:bg-violet-200"
         >
           {first ? "Давай" : "Към следващата стъпка"} <ArrowRight className="size-4" />
         </button>
@@ -794,34 +815,34 @@ function Finish({ session, onAgain, onClose }: { session: CaseySession; onAgain:
       <div className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-gradient-to-b from-amber-300/30 via-fuchsia-300/10 to-transparent" />
       <div className="relative px-6 pt-7 pb-6 text-center">
         <Robot mood="talking" wave emotion="happy" className="mx-auto w-32" />
-        <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-[12px] font-semibold text-amber-800">
+        <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 px-3 py-1 text-[12px] font-semibold text-amber-200">
           <Trophy className="size-3.5" /> Готово!
         </div>
         <h2 className="mt-2 text-2xl font-bold tracking-tight">{session.plan ? "Планът е изпълнен! 🎉" : "Браво, мина всичко! 🎉"}</h2>
-        <p className="text-[13px] text-zinc-600">
+        <p className="text-[13px] text-white/70">
           {session.plan
             ? `Мина ${session.plan.steps.length} ${session.plan.steps.length === 1 ? "стъпка" : "стъпки"}: ${session.plan.steps.map((s) => `${s.emoji} ${s.title}`).join(", ")}.`
             : "Опашката е празна. Кейси е горд с теб."}
         </p>
         <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Stat icon={<Zap className="size-4 text-violet-600" />} value={`${done}/${session.items.length}`} label="кейса" />
-          <Stat icon={<Clock className="size-4 text-sky-600" />} value={`${mins} мин`} label="общо" />
-          <Stat icon={<Hourglass className="size-4 text-emerald-600" />} value={per ? `~${per} мин` : "—"} label="на кейс" />
-          <Stat icon={<Flame className="size-4 text-rose-600" />} value={`${angry}`} label="укротени 😤" />
+          <Stat icon={<Zap className="size-4 text-violet-300" />} value={`${done}/${session.items.length}`} label="кейса" />
+          <Stat icon={<Clock className="size-4 text-sky-300" />} value={`${mins} мин`} label="общо" />
+          <Stat icon={<Hourglass className="size-4 text-emerald-300" />} value={per ? `~${per} мин` : "—"} label="на кейс" />
+          <Stat icon={<Flame className="size-4 text-rose-300" />} value={`${angry}`} label="укротени 😤" />
         </div>
-        {stores > 1 && <p className="mt-3 text-[12px] text-zinc-500">Мина през {stores} магазина.</p>}
+        {stores > 1 && <p className="mt-3 text-[12px] text-white/60">Мина през {stores} магазина.</p>}
         <div className="mt-6 flex justify-center gap-2">
           <button
             type="button"
             onClick={onAgain}
-            className="inline-flex items-center gap-1.5 rounded-full bg-zinc-900 px-4 py-2 text-[13px] font-semibold text-white hover:bg-violet-600"
+            className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-[13px] font-semibold text-zinc-900 hover:bg-violet-200"
           >
             <Rocket className="size-4" /> {session.plan ? "Нов план" : "Нова игра"}
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full px-4 py-2 text-[13px] font-medium text-zinc-600 ring-1 ring-zinc-200 hover:bg-zinc-50"
+            className="rounded-full px-4 py-2 text-[13px] font-medium text-white/70 ring-1 ring-white/10 hover:bg-white/10"
           >
             Изключи Кейси мод
           </button>
@@ -833,10 +854,10 @@ function Finish({ session, onAgain, onClose }: { session: CaseySession; onAgain:
 
 function Stat({ icon, value, label }: { icon: React.ReactNode; value: string; label: string }) {
   return (
-    <div className="rounded-2xl bg-zinc-50 p-3 ring-1 ring-zinc-200" style={{ animation: "card-in 0.4s ease-out both" }}>
+    <div className="rounded-2xl bg-white/[0.05] p-3 ring-1 ring-white/10" style={{ animation: "card-in 0.4s ease-out both" }}>
       <div className="flex justify-center">{icon}</div>
       <div className="mt-1 text-[17px] font-bold tabular-nums">{value}</div>
-      <div className="text-[11px] text-zinc-500">{label}</div>
+      <div className="text-[11px] text-white/60">{label}</div>
     </div>
   );
 }
@@ -897,11 +918,27 @@ type CaseProps = {
 
 export function CaseyModeHost({ onNavigate, ...c }: CaseProps & { onNavigate: (id: string) => void }) {
   const on = useCaseyMode();
+  const called = useCaseyCall();
   const session = useCaseySession();
+  // Кейси was called to another case, or the case page is gone: the call is over.
+  useEffect(() => {
+    if (called && called !== c.conversationId) callCasey(null);
+  }, [called, c.conversationId]);
+  useEffect(() => () => callCasey(null), []);
   const [hiddenFor, setHiddenFor] = useState<string | null>(null);
   if (!on && hiddenFor) setHiddenFor(null);
+  /** The case we are on our way to: until its page is up, the old one must not flash by. */
+  const [goingTo, setGoingTo] = useState<string | null>(null);
+  const pending = goingTo && goingTo !== c.conversationId ? goingTo : null;
+  if (goingTo && !pending) setGoingTo(null);
+  useEffect(() => {
+    if (!pending) return;
+    // If the page never comes (another link was clicked), don't wait forever.
+    const t = setTimeout(() => setGoingTo(null), 8000);
+    return () => clearTimeout(t);
+  }, [pending]);
 
-  const id = c.conversationId;
+  const id = pending ?? c.conversationId;
   const items = session?.items ?? [];
   const at = items.findIndex((i) => i.id === id);
   const runAt = at >= 0 ? at : items.findIndex((i) => i.id === session?.currentId);
@@ -909,13 +946,14 @@ export function CaseyModeHost({ onNavigate, ...c }: CaseProps & { onNavigate: (i
 
   // The run follows the case you're on.
   useEffect(() => {
-    if (on && live && at >= 0 && session?.currentId !== id) updateSession((s) => ({ ...s, currentId: id }));
-  }, [on, live, at, id, session?.currentId]);
+    if (on && live && !pending && at >= 0 && session?.currentId !== id) updateSession((s) => ({ ...s, currentId: id }));
+  }, [on, live, pending, at, id, session?.currentId]);
 
-  if (!on) return null;
+  if (!on) return called === c.conversationId ? <CaseyCall {...c} onNavigate={onNavigate} /> : null;
   const turnOff = () => setCaseyMode(false);
   const go = (to: string) => {
     updateSession((s) => ({ ...s, currentId: to }));
+    if (to !== c.conversationId) setGoingTo(to);
     onNavigate(to);
   };
 
@@ -926,7 +964,10 @@ export function CaseyModeHost({ onNavigate, ...c }: CaseProps & { onNavigate: (i
         onClose={turnOff}
         onStart={(s) => {
           saveSession(s);
-          if (s.currentId && s.currentId !== id) onNavigate(s.currentId);
+          if (s.currentId && s.currentId !== id) {
+            setGoingTo(s.currentId);
+            onNavigate(s.currentId);
+          }
         }}
       />
     );
@@ -979,6 +1020,9 @@ export function CaseyModeHost({ onNavigate, ...c }: CaseProps & { onNavigate: (i
       />
     );
   }
+
+  // The splash for the case ahead may already show; the case itself waits for its page.
+  if (pending) return <Opening />;
 
   const run: RunInfo | null =
     at >= 0
@@ -1077,6 +1121,66 @@ export function CaseyModeHost({ onNavigate, ...c }: CaseProps & { onNavigate: (i
         if (to) onNavigate(to);
       }}
     />
+  );
+}
+
+/** "Повикай Кейси": her dark screen for the one case you are on. No plan, no next case; closing it is back to the case. */
+function CaseyCall({ onNavigate, ...c }: CaseProps & { onNavigate: (id: string) => void }) {
+  const id = c.conversationId;
+  const end = () => callCasey(null);
+  return (
+    <CaseyModePopup
+      key={id}
+      {...c}
+      run={null}
+      onNavigate={(to) => {
+        end();
+        onNavigate(to);
+      }}
+      onClose={end}
+      onHide={end}
+      onChosen={() => {}}
+      onSent={end}
+      onSnooze={async (when, label) => {
+        const r = await caseySnooze(id, when.toISOString());
+        if (!r.ok) return void toast.error(r.error);
+        toast(`⏰ Отложено. Ще ти напомня ${label.toLowerCase()}.`, { duration: 2500 });
+        end();
+      }}
+      onCloseCase={async () => {
+        try {
+          await setStatus([id], "closed");
+        } catch {
+          return void toast.error("Не успях да затворя кейса.");
+        }
+        toast("✓ Затворен без отговор", { duration: 2000 });
+        end();
+      }}
+      onRelayDraft={(target, instructions) => {
+        queueDraftFor(target, instructions);
+        end();
+        onNavigate(target);
+      }}
+      onSpam={async () => {
+        try {
+          await markSpam([id]);
+        } catch {
+          return void toast.error("Не успях да го маркирам като спам.");
+        }
+        toast("🚫 Маркирано като спам", { duration: 2000 });
+        end();
+      }}
+    />
+  );
+}
+
+/** Between two cases: Кейси mode's own dark screen, never the case that is leaving. */
+function Opening() {
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-[radial-gradient(ellipse_at_top_left,#3b1d6e_0%,#1b1233_45%,#0f0b1f_100%)] text-white" role="dialog" aria-modal aria-label="Кейси мод">
+      <Robot mood="thinking" className="w-24" />
+      <span className="text-[13px] text-white/60">Отварям кейса…</span>
+    </div>
   );
 }
 

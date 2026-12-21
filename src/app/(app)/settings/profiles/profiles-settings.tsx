@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { Check, Layers, Plus, Store, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { createProfile, deleteProfile, setStoreProfile, switchProfile, updateProfile } from "@/app/(app)/profile-actions";
+import { createProfile, deleteProfile, setStoreInProfile, switchProfile, updateProfile } from "@/app/(app)/profile-actions";
 import { ProfileBadge, type ProfileOption } from "@/components/layout/profile-switcher";
 import { Button } from "@/components/ui/button";
 import { ColorPicker, PICK_COLORS } from "@/components/color-picker";
@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
-type StoreRow = { id: string; name: string; color: string; profileId: string | null; account: string; channels: number };
+type StoreRow = { id: string; name: string; color: string; profileIds: string[]; account: string; channels: number };
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -33,7 +33,7 @@ export function ProfilesSettings({ profiles, stores, activeId }: { profiles: Pro
     });
 
   const nameOf = new Map(profiles.map((p) => [p.id, p.name]));
-  const loose = stores.filter((s) => !s.profileId || !nameOf.has(s.profileId));
+  const loose = stores.filter((s) => !s.profileIds.some((id) => nameOf.has(id)));
 
   return (
     <div className="space-y-4">
@@ -106,8 +106,13 @@ function ProfileCard({
 }) {
   const [name, setName] = useState(profile.name);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const mine = stores.filter((s) => s.profileId === profile.id);
-  const others = stores.filter((s) => s.profileId !== profile.id);
+  const mine = stores.filter((s) => s.profileIds.includes(profile.id));
+  const others = stores.filter((s) => !s.profileIds.includes(profile.id));
+  const elsewhere = (s: StoreRow) =>
+    s.profileIds
+      .filter((id) => id !== profile.id && nameOf.has(id))
+      .map((id) => nameOf.get(id))
+      .join(", ");
 
   const saveName = () => {
     const n = name.trim();
@@ -162,7 +167,7 @@ function ProfileCard({
         <div className="mb-2 text-[12px] font-medium text-muted-foreground">Магазини · {mine.length}</div>
         <div className="flex flex-wrap items-center gap-1.5">
           {mine.map((s) => (
-            <StoreChip key={s.id} store={s} onRemove={() => run(() => setStoreProfile(s.id, null))} />
+            <StoreChip key={s.id} store={s} onRemove={() => run(() => setStoreInProfile(s.id, profile.id, false))} />
           ))}
           {others.length > 0 && (
             <DropdownMenu>
@@ -175,14 +180,12 @@ function ProfileCard({
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="max-h-80 w-72 overflow-y-auto">
-                <DropdownMenuLabel className="text-[11px] text-muted-foreground">Магазинът се мести, ако е в друг профил</DropdownMenuLabel>
+                <DropdownMenuLabel className="text-[11px] text-muted-foreground">Остава и в другите си профили</DropdownMenuLabel>
                 {others.map((s) => (
-                  <DropdownMenuItem key={s.id} onSelect={() => run(() => setStoreProfile(s.id, profile.id))} className="gap-2">
+                  <DropdownMenuItem key={s.id} onSelect={() => run(() => setStoreInProfile(s.id, profile.id, true))} className="gap-2">
                     <span className="size-2 shrink-0 rounded-full" style={{ background: s.color }} />
                     <span className="min-w-0 flex-1 truncate">{s.name}</span>
-                    {s.profileId && nameOf.has(s.profileId) && (
-                      <span className="shrink-0 text-[11px] text-muted-foreground">от {nameOf.get(s.profileId)}</span>
-                    )}
+                    {elsewhere(s) && <span className="max-w-28 shrink-0 truncate text-[11px] text-muted-foreground">и в {elsewhere(s)}</span>}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>
@@ -211,7 +214,7 @@ function NewProfile({
   const [name, setName] = useState("");
   const [color, setColor] = useState(PICK_COLORS[0]);
   // Stores without a profile start ticked: the usual case is "put the rest in a new profile".
-  const [picked, setPicked] = useState(() => new Set(stores.filter((s) => !s.profileId || !nameOf.has(s.profileId)).map((s) => s.id)));
+  const [picked, setPicked] = useState(() => new Set(stores.filter((s) => !s.profileIds.some((id) => nameOf.has(id))).map((s) => s.id)));
   const [busy, start] = useTransition();
 
   const accounts = [...new Set(stores.map((s) => s.account))];
@@ -270,8 +273,10 @@ function NewProfile({
                     <Checkbox checked={picked.has(s.id)} onCheckedChange={(v) => toggle(s.id, v === true)} />
                     <Store className="size-3.5 shrink-0" style={{ color: s.color }} />
                     <span className="min-w-0 flex-1 truncate">{s.name}</span>
-                    {s.profileId && nameOf.has(s.profileId) && (
-                      <span className="shrink-0 text-[11px] text-muted-foreground">в {nameOf.get(s.profileId)}</span>
+                    {s.profileIds.some((id) => nameOf.has(id)) && (
+                      <span className="max-w-32 shrink-0 truncate text-[11px] text-muted-foreground">
+                        и в {s.profileIds.filter((id) => nameOf.has(id)).map((id) => nameOf.get(id)).join(", ")}
+                      </span>
                     )}
                   </label>
                 ))}

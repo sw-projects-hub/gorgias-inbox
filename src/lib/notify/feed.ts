@@ -50,6 +50,12 @@ const fresh = (body: string | null) => {
 export async function notificationFeed(): Promise<Notif[]> {
   const [scope, test] = await Promise.all([getProfileScope(), isTestMode()]);
   const inScope = scopeWhere(scope) ?? sql`true`;
+  // Delivery notices belong to a store: only the chosen profile's.
+  const noticeScope = scope
+    ? scope.storeIds.size
+      ? sql`store_id in (${sql.join([...scope.storeIds].map((id) => sql`${id}::uuid`), sql`, `)})`
+      : sql`false`
+    : sql`true`;
   const since = sql`now() - make_interval(days => ${DAYS})`;
   const base = sql`conversations.status <> 'closed' and not conversations.spam and conversations.channel_id is not null and ${inScope} and not ${noiseSql}`;
 
@@ -113,7 +119,7 @@ export async function notificationFeed(): Promise<Notif[]> {
              count(*) filter (where kind = 'at_pickup')::int as at_pickup,
              count(*) filter (where kind = 'pickup_reminder')::int as reminder
       from delivery_notices
-      where status = 'pending' and test = ${test} and created_at > ${since}
+      where status = 'pending' and test = ${test} and created_at > ${since} and ${noticeScope}
       group by 1
       order by 1 desc
       limit 7`),
@@ -121,7 +127,7 @@ export async function notificationFeed(): Promise<Notif[]> {
     db.execute(sql`
       select id, decided_at, customer_name, order_name, error
       from delivery_notices
-      where status = 'failed' and test = ${test} and decided_at > ${since}
+      where status = 'failed' and test = ${test} and decided_at > ${since} and ${noticeScope}
       order by decided_at desc
       limit 15`),
     // Мапи: confirmed orders whose address waits for a look, by the day they were found.

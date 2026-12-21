@@ -28,7 +28,7 @@ export async function getAi() {
 }
 
 /** What each call is for, as shown in the cost breakdown. */
-export type AiFeature = "analysis" | "translate" | "reply_translate" | "draft" | "options" | "ask" | "briefing" | "address";
+export type AiFeature = "analysis" | "translate" | "reply_translate" | "draft" | "options" | "ask" | "briefing" | "address" | "shipments";
 
 /** $ per million tokens: input, output, cache read. A cache write costs 1.25× input. */
 const PRICES: Record<string, [number, number, number]> = {
@@ -37,13 +37,21 @@ const PRICES: Record<string, [number, number, number]> = {
   "claude-haiku-5-5": [0.1, 0.5, 0.01],
 };
 
-type Usage = { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
+type Usage = {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+  server_tool_use?: { web_search_requests?: number | null } | null;
+};
+/** Web search: $10 per 1,000 searches, on top of tokens. */
+const SEARCH_USD = 0.01;
 
 export function costOf(model: string, u: Usage) {
   const [inp, out, read] = PRICES[model] ?? PRICES["claude-opus-5-5"];
   const r = u.cache_read_input_tokens ?? 0;
   const w = u.cache_creation_input_tokens ?? 0;
-  return (u.input_tokens * inp + w * inp * 1.25 + r * read + u.output_tokens * out) / 1_000_000;
+  return (u.input_tokens * inp + w * inp * 1.25 + r * read + u.output_tokens * out) / 1_000_000 + (u.server_tool_use?.web_search_requests ?? 0) * SEARCH_USD;
 }
 
 /** Records what a call cost. Never fails the call it measures. */

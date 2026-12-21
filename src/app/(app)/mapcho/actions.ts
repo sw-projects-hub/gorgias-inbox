@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { geocodeAddress } from "@/lib/mapcho/osm";
 import { z } from "zod";
-import { applyAddress, decideByHand, dismissAddress, forgetNote, listOrdersForTeam, orderSummary, reopenAddress, saveMapchoSettings, scanAddressesNow } from "@/lib/mapcho/service";
+import { applyAddress, decideByHand, dismissAddress, forgetNote, listOrdersForTeam, orderSummary, reopenAddress, revertAddress, saveMapchoSettings, scanAddressesNow } from "@/lib/mapcho/service";
 
 const Id = z.uuid();
 const S = z.string().max(300);
@@ -62,6 +62,17 @@ export async function applyFix(id: string, fields: unknown, note: string | null)
 export async function markFine(id: string, note: string | null) {
   try {
     await dismissAddress(Id.parse(id), Note.parse(note));
+    refresh();
+    return { ok: true as const };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Puts the original address back in Shopify (an undo of "Приложи" / "Запиши в Shopify"). */
+export async function revertToOriginal(id: string) {
+  try {
+    await revertAddress(Id.parse(id));
     refresh();
     return { ok: true as const };
   } catch (e) {
@@ -130,9 +141,9 @@ export async function loadTeamOrders(fresh: boolean) {
 /** The team's own decision on the Поръчки page: new address (written to Shopify), or null for "fine as is". */
 export async function saveByHand(orderId: string, fields: z.input<typeof Fields> | null, note: string | null) {
   try {
-    await decideByHand(z.string().max(200).parse(orderId), fields ? Fields.parse(fields) : null, note ? z.string().max(500).parse(note) : null);
+    const r = await decideByHand(z.string().max(200).parse(orderId), fields ? Fields.parse(fields) : null, note ? z.string().max(500).parse(note) : null);
     revalidatePath("/mapcho");
-    return { ok: true as const };
+    return { ok: true as const, ...r };
   } catch (e) {
     return fail(e);
   }

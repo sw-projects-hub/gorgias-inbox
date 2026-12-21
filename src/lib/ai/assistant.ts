@@ -676,13 +676,14 @@ export type CaseyQueueItem = {
  * The cases for a Кейси mode run: open and waiting for us, whose last message is from `since` on,
  * in the order the agent picked. For "urgent", cases Кейси hasn't read yet are read first (up to 48).
  */
-export async function caseyQueue(opts: { order: CaseyOrder; since: Date | null; storeOrder: string[]; analyze: boolean; only?: string | null }) {
+export async function caseyQueue(opts: { order: CaseyOrder; since: Date | null; until?: Date | null; storeOrder: string[]; analyze: boolean; only?: string | null }) {
   const scope = await getProfileScope();
   const where = and(
     eq(conversations.status, "open"),
     eq(conversations.spam, false),
     isNotNull(conversations.waitingSince),
     opts.since ? gte(conversations.lastMessageAt, opts.since) : undefined,
+    opts.until ? lt(conversations.lastMessageAt, opts.until) : undefined,
     sql`not ${noiseSql}`,
     scopeWhere(scope),
   );

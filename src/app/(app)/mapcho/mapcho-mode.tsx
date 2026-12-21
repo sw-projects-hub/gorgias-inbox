@@ -8,7 +8,7 @@ import { MapchoRobot, MapchoSpeech, type MapchoEmotion } from "@/components/mapc
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { markFine } from "./actions";
-import { CheckList, flag, IssueCard, Kbd, MapPreview, OrderHead, OrderStrip, plural, shownIssues } from "./mapcho-parts";
+import { CheckList, FieldsTable, flag, IssueCard, Kbd, MapPreview, OrderHead, OrderStrip, plural, shownIssues } from "./mapcho-parts";
 import type { MapchoItem } from "./page";
 
 type Result = "applied" | "fine" | "confirmed" | "skipped";
@@ -68,7 +68,10 @@ export function MapchoMode({
     setTalking(true);
   }, [scope, items, verified]);
 
-  const current = queue?.[at] ?? null;
+  // The queue keeps its order, but each card shows the latest check (a recheck may land while it's open).
+  const latest = new Map([...items, ...verified].map((x) => [x.id, x]));
+  const queued = queue?.[at] ?? null;
+  const current = queued ? (latest.get(queued.id) ?? queued) : null;
   const finished = !!queue && at >= queue.length;
   const next = useCallback(() => {
     setReaction(null);
@@ -211,8 +214,8 @@ export function MapchoMode({
           <>
             {/* The order on the left, where it is on the right */}
             <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-[minmax(340px,1fr)_minmax(0,1.4fr)]">
-              <MapPreview key={`map-${current.id}`} now={current.original} fix={current.status === "ok" ? null : current.suggested} look={mapStyle} className="hidden min-h-[320px] lg:flex" />
-              <div key={current.id} style={{ animation: "card-in 0.35s ease-out" }} className="dark min-h-0 overflow-y-auto rounded-xl">
+              <MapPreview key={`map-${current.id}-${current.checkedAt}`} now={current.original} fix={current.status === "ok" ? null : current.suggested} look={mapStyle} className="hidden min-h-[320px] lg:flex" />
+              <div key={`${current.id}-${current.checkedAt}`} style={{ animation: "card-in 0.35s ease-out" }} className="dark min-h-0 overflow-y-auto rounded-xl">
                 {current.status === "ok" && !problem ? (
                   <VerifiedCard it={current} now={now} test={test} onConfirmed={() => record(current, "confirmed", `Потвърдено ✅ Адресът на ${current.orderName} е проверен два пъти: от мен и от теб.`)} onProblem={() => setProblem(current.id)} />
                 ) : (
@@ -412,8 +415,6 @@ function VerifiedCard({ it, now, test, onConfirmed, onProblem }: { it: MapchoIte
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const a = it.original;
-  const lines = [`${a.firstName} ${a.lastName}`.trim(), a.company, a.address1, a.address2, [a.zip, a.city].filter(Boolean).join(" "), a.province, a.phone].filter(Boolean);
   return (
     <div className="overflow-hidden rounded-xl bg-[#0f2b2a]/90 shadow-xl shadow-black/20 ring-1 ring-white/10 backdrop-blur">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 bg-gradient-to-r from-teal-400/10 to-transparent px-5 pt-4 pb-3">
@@ -423,13 +424,22 @@ function VerifiedCard({ it, now, test, onConfirmed, onProblem }: { it: MapchoIte
       <div className="dark">
         <OrderStrip it={it} />
       </div>
-      <div className="grid gap-4 px-5 py-4 md:grid-cols-[1fr_1.4fr]">
-        <div className="rounded-xl bg-white/[0.05] px-4 py-3 text-[15px] leading-relaxed text-white ring-1 ring-white/10">
-          {lines.map((l, i) => (
-            <div key={i}>{l}</div>
-          ))}
+      {/* The same layout as a fix: what Мапи found, what it checked, then the fields */}
+      <div className="px-5 py-4">
+        <ul className="mb-4">
+          <li className="flex items-start gap-2.5 text-[15px] leading-snug text-white">
+            <span className="mt-[7px] size-2 shrink-0 rounded-full bg-emerald-400 ring-4 ring-emerald-400/15" />
+            Адресът е наред: Мапи провери полетата и няма какво да се сменя.
+          </li>
+        </ul>
+        {it.checks.length ? (
+          <CheckList checks={it.checks} folded className="mb-4" />
+        ) : (
+          <p className="mb-4 text-sm text-white/50">Проверен по старите правила, без отчет. Натисни „Провери наново“ в настройките за пълен отчет.</p>
+        )}
+        <div className="dark">
+          <FieldsTable it={it} />
         </div>
-        {it.checks.length ? <CheckList checks={it.checks} /> : <p className="text-sm text-white/50">Проверен по старите правила, без отчет. Натисни „Провери наново“ в настройките за пълен отчет.</p>}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-white/10 px-5 py-3">
         <Button size="sm" variant="outline" onClick={onProblem} disabled={pending} className="border-white/20 bg-white/10 text-white hover:bg-white/20 hover:text-white">
