@@ -651,7 +651,7 @@ export const deliveryNotices = pgTable(
  */
 export type LinkKind = "order" | "email";
 export type LinkStatus = "linked" | "suggested" | "rejected";
-export type LinkSource = "order_number" | "email_in_text" | "phone_in_text" | "name" | "manual";
+export type LinkSource = "order_number" | "email_in_text" | "phone_in_text" | "name" | "image" | "manual";
 export const customerLinks = pgTable(
   "customer_links",
   {
