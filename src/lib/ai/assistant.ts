@@ -187,8 +187,9 @@ const ANALYZE_SYSTEM = `You are the AI assistant of the customer support team of
 - language: ISO 639-1 code of the language the customer writes in.
 - spam: true when this is most likely not a real customer of the store: marketing or SEO/partnership/"collaboration" pitches, scams and phishing, bots, automated mails and notifications, random or meaningless messages, people trying to sell to the store. A real customer with an odd or short question is NOT spam. When unsure, false.
 - spam_reason: null, or (when spam is true) one short Bulgarian sentence why.
-- image_note: null, or (when images come with the conversation) one short Bulgarian sentence describing what they show, specific enough to name the product, size label or damage, e.g. "Снимка на черно худи с качулка, етикет размер M". Later analyses get this note instead of the images, so put in it what matters.
+- image_note: null, or (when images come with the conversation) one short Bulgarian sentence describing what they show, specific enough to name the product, size label or damage, e.g. "Снимка на черно худи с качулка, етикет размер M", and any order number they show. Later analyses get this note instead of the images, so put in it what matters.
 - order_holder: null, or the full name (first and last) the customer says their order was placed under, when they give one, e.g. "имам поръчка на името на Георги Иванов", "the order is under my wife's name, Anna Kovács", "objednávka je na meno Ján Novák". Also when someone writes from Instagram/Facebook and signs or introduces themselves with a full name for the order. Write it as given; null when no full name is stated.
+- image_orders: the order numbers that can be read in the customer's images (e.g. a screenshot of the order page or the confirmation email shows "1-BG8415", "#10234", "PL3994"), exactly as shown; [] when there are none or no images. Only numbers that are clearly order numbers, not tracking numbers, prices or dates.
 - warning: null, or one short Bulgarian sentence about something the agent must not miss: the customer wrote several times without an answer, threatens a chargeback or a bad review, the order already shipped so it can't simply be cancelled, a payment problem, etc. Say an order isn't found only when a <shopify_orders> block is given and shows no such order; without that block Shopify wasn't checked, so never claim an order is missing or not in the system. Only real risks, otherwise null.
 
 Base everything on the thread (and the customer's images or the note describing them, and earlier conversations, when given); don't guess facts that aren't there. If an image shows which product the customer means, name it.`;
@@ -239,6 +240,7 @@ const Analysis = z.object({
       language: z.string(),
       image_note: z.string().nullable(),
       order_holder: z.string().nullable(),
+      image_orders: z.array(z.string()),
     }),
   ),
 });
@@ -358,7 +360,7 @@ async function analyzeList(cases: AnyCase[], extra?: Map<string, string>, images
         analyzed++;
         // Tie the chat to the orders the customer named (number, email, phone, or a name to suggest).
         void import("@/lib/links/service")
-          .then(({ detectLinks }) => detectLinks(c.id, { holder: a.order_holder }))
+          .then(({ detectLinks }) => detectLinks(c.id, { holder: a.order_holder, imageOrders: a.image_orders }))
           .catch((e) => console.error("[links]", e instanceof Error ? e.message : e));
       }
     }),

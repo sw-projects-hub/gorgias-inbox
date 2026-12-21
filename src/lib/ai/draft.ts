@@ -78,15 +78,23 @@ function orderText(o: ShopOrder, tracks: Map<string, Tracking>, transit: StoreTr
 }
 
 /** The CRM's view of the customer's latest orders and the stock of their items (null when the CRM isn't connected). */
-async function crmContext(orders: ShopOrder[]) {
-  if (!orders.length || !(await crmSettings().catch(() => null))) return null;
+async function crmContext(orders: ShopOrder[], onlyNumbers: string[] = []) {
+  if ((!orders.length && !onlyNumbers.length) || !(await crmSettings().catch(() => null))) return null;
   const recent = orders.slice(0, 3);
-  const skus = [...new Set(recent.flatMap((o) => o.lineItems.nodes.map((l) => l.sku ?? "").filter(Boolean)))];
-  const [found, stock] = await Promise.all([
+  // Numbers the customer gave that Shopify didn't find (another shop, a typo there): asked from the CRM by number alone.
+  const extra = onlyNumbers.slice(0, 3);
+  const [found, more] = await Promise.all([
     Promise.all(recent.map((o) => crmOrder(o.name, o.email).catch(() => null))),
-    crmStock(skus).catch(() => null),
+    Promise.all(extra.map((n) => crmOrder(n, null).catch(() => null))),
   ]);
-  const parts = found.filter((o) => !!o).map(crmOrderText);
+  const skus = [
+    ...new Set([
+      ...recent.flatMap((o) => o.lineItems.nodes.map((l) => l.sku ?? "").filter(Boolean)),
+      ...more.flatMap((o) => (o?.items ?? []).map((i) => i.sku ?? "").filter(Boolean)),
+    ]),
+  ];
+  const stock = await crmStock(skus).catch(() => null);
+  const parts = [...found, ...more].filter((o) => !!o).map(crmOrderText);
   if (stock) for (const sku of skus) parts.push(crmStockText(sku, stock.get(sku) ?? []));
   return parts.length ? `<crm>\n${parts.join("\n")}\n</crm>` : null;
 }
@@ -149,7 +157,11 @@ export async function caseContext(conversationId: string, agentName: string | nu
   const ordersBlock =
     `<shopify_orders>\n${orderList.length ? orderList.join("\n\n") : orders?.connected ? "No orders found for this customer." : "Shopify is not connected."}\n</shopify_orders>` +
     (transitBlock ? `\n<delivery_times>\n${transitBlock}\n</delivery_times>` : "");
-  const [images, history, crmBlock] = await Promise.all([customerImages(conv.messages), customerHistory(conversationId), crmContext(shown.map((x) => x.o))]);
+  const [images, history, crmBlock] = await Promise.all([customerImages(conv.messages), customerHistory(conversationId), crmContext(
+      shown.map((x) => x.o),
+      (orders?.names ?? []).filter((n) => !shown.some((x) => x.o.name.replace(/^#/, "").toUpperCase() === n.replace(/^#/, "").toUpperCase())),
+    ),
+  ]);
   return { conv, store, chat, context, ordersBlock: ordersBlock + (crmBlock ? `\n${crmBlock}` : ""), historyBlock: history.block, pastCases: history.cases, thread, images };
 }
 

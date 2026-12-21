@@ -153,6 +153,15 @@ export async function ShopifyOrders({ conv }: { conv: ConversationDetail }) {
           open={i === 0}
         />
       ))}
+      {/* Numbers the customer gave (or the team linked) that no connected shop has: the CRM's view, by number. */}
+      {res.names
+        .filter((n) => !shownNames.has(bare(n)))
+        .slice(0, 3)
+        .map((n) => (
+          <Suspense key={n} fallback={null}>
+            <CrmOrderBox conversationId={conv.id} number={n} email={null} skus={[]} only />
+          </Suspense>
+        ))}
       <OrderLinks conversationId={conv.id} suggestions={suggestions} />
       {errors.map((r) => (
         <p key={r.shop.id} className="flex items-start gap-1.5 rounded-md bg-red-50 p-2 text-[11px] text-red-800">

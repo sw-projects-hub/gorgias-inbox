@@ -97,6 +97,13 @@ async function ordersByNames(names: string[], test: boolean): Promise<Map<string
   return out;
 }
 
+/** Whether the CRM (when connected) has an order with this number. Errors count as no. */
+async function crmKnows(number: string) {
+  const { crmOrder, crmSettings } = await import("@/lib/crm/client");
+  if (!(await crmSettings().catch(() => null))) return false;
+  return !!(await crmOrder(number, null).catch(() => null));
+}
+
 async function ordersByEmail(email: string, test: boolean) {
   if (test) {
     const { testOrdersFor } = await testMode();
@@ -171,14 +178,16 @@ function phoneOf(raw: string) {
  * customer said the order is under (found by Кейси's analysis). Runs once per new message, unless
  * a holder name comes with it.
  */
-export async function detectLinks(conversationId: string, opts: { holder?: string | null } = {}) {
+export async function detectLinks(conversationId: string, opts: { holder?: string | null; imageOrders?: string[] | null } = {}) {
   const conv = await db.query.conversations.findFirst({
     where: eq(conversations.id, conversationId),
     with: { customer: true, channel: { columns: { storeId: true } } },
   });
   if (!conv) return 0;
   const [scan] = await db.select().from(linkScans).where(eq(linkScans.conversationId, conversationId));
-  if (!opts.holder && scan && scan.basis.getTime() >= conv.lastMessageAt.getTime()) return 0;
+  // Order numbers Кейси read in the customer's images, checked against the same pattern as typed ones.
+  const seen = [...new Set((opts.imageOrders ?? []).flatMap((n) => orderNamesIn(` ${n.trim().toUpperCase()} `)))].slice(0, 5);
+  if (!opts.holder && !seen.length && scan && scan.basis.getTime() >= conv.lastMessageAt.getTime()) return 0;
   await db
     .insert(linkScans)
     .values({ conversationId, basis: conv.lastMessageAt })
@@ -223,6 +232,31 @@ export async function detectLinks(conversationId: string, opts: { holder?: strin
         orderEmail: h.order.email?.toLowerCase() ?? null,
         orderCustomer: h.order.customer?.displayName ?? null,
       });
+  }
+
+  // 1b. Order numbers seen in an image (a screenshot of the order): only ever a suggestion, since Кейси read them.
+  const typed = new Set(orderNamesIn(text).map(bare));
+  const fromImages = seen.filter((n) => !typed.has(bare(n)) && !known("order", bare(n)));
+  if (fromImages.length) {
+    const byName = await ordersByNames(fromImages, test);
+    for (const n of fromImages) {
+      const hits = byName.get(n) ?? [];
+      if (hits.every((h) => own && h.order.email?.toLowerCase() === own) && hits.length) continue;
+      for (const h of hits)
+        await add({
+          kind: "order",
+          value: bare(h.order.name),
+          status: "suggested",
+          source: "image",
+          reason: `Кейси видя номер ${n} на снимката, която клиентът прати`,
+          shopId: h.shopId,
+          orderEmail: h.order.email?.toLowerCase() ?? null,
+          orderCustomer: h.order.customer?.displayName ?? null,
+        });
+      // Not in any connected shop: still worth it when the CRM knows the order.
+      if (!hits.length && !test && (await crmKnows(n)))
+        await add({ kind: "order", value: bare(n), status: "suggested", source: "image", reason: `Кейси видя номер ${n} на снимката; в Shopify го няма, но CRM-ът го знае` });
+    }
   }
 
   // 2. An email the customer gave (e.g. on Instagram): linked when it has orders.
@@ -282,7 +316,17 @@ export async function linkOrderByHand(conversationId: string, orderName: string)
   const { TEST_STORE_ID } = await testMode();
   const n = bare(orderName.trim());
   const hits = (await ordersByNames([n], conv.channel.storeId === TEST_STORE_ID)).get(n) ?? [];
-  if (!hits.length) return { ok: false as const, error: `Няма поръчка ${n}` };
+  if (!hits.length) {
+    // Not in a connected shop, but the CRM has it: linked by number, the panel shows the CRM's view.
+    if (await crmKnows(n)) {
+      await db
+        .insert(customerLinks)
+        .values({ customerId: conv.customerId, conversationId, kind: "order", value: n, status: "linked", source: "manual", reason: "Свързана ръчно (само в CRM-а)" })
+        .onConflictDoUpdate({ target: [customerLinks.customerId, customerLinks.kind, customerLinks.value], set: { status: "linked", source: "manual", reason: "Свързана ръчно (само в CRM-а)" } });
+      return { ok: true as const, order: n };
+    }
+    return { ok: false as const, error: `Няма поръчка ${n}` };
+  }
   const h = hits.find((x) => x.shopId === null) ?? hits[0];
   const row = {
     customerId: conv.customerId,
