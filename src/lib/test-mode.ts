@@ -253,6 +253,7 @@ function orderOf(c: Case, seededAt: Date): ShopOrder {
         id: `gid://test/LineItem/${c.order}-${n}`,
         title: i.title,
         variantTitle: i.variant,
+        sku: i.sku,
         quantity: i.qty ?? 1,
         currentQuantity: i.qty ?? 1,
         unfulfilledQuantity: 0,

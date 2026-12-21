@@ -48,6 +48,7 @@ export interface ShopOrder {
       id: string;
       title: string;
       variantTitle: string | null;
+      sku: string | null;
       quantity: number;
       currentQuantity: number;
       unfulfilledQuantity: number;
@@ -68,7 +69,7 @@ export const ORDER_FIELDS = `
   shippingAddress { name firstName lastName company address1 address2 city zip province provinceCode country countryCodeV2 phone }
   lineItems(first: 30) {
     nodes {
-      id title variantTitle quantity currentQuantity unfulfilledQuantity
+      id title variantTitle sku quantity currentQuantity unfulfilledQuantity
       image { url(transform: { maxWidth: 120, maxHeight: 120 }) }
       originalUnitPriceSet { shopMoney { amount currencyCode } }
       variant { id product { id productType tags } }

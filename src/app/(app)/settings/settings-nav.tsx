@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, Cable, Layers, Plug, Send, Store, Tags, Users } from "lucide-react";
+import { Bell, BookOpen, Cable, Layers, Plug, Send, Store, Tags, Truck, Users } from "lucide-react";
 import { MapiIcon } from "@/components/mapcho/mapi-icon";
 import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/settings/integrations", label: "Интеграции", icon: Plug },
+  { href: "/settings/crm", label: "CRM · склад", icon: Truck },
+  { href: "/settings/knowledge", label: "База знания", icon: BookOpen },
   { href: "/settings/profiles", label: "Профили", icon: Layers },
   { href: "/settings/stores", label: "Магазини", icon: Store },
   { href: "/settings/channels", label: "Канали", icon: Cable },
@@ -15,7 +17,7 @@ const NAV = [
   { href: "/settings/sending", label: "Изпращане", icon: Send },
   { href: "/settings/mapcho", label: "Мапи · адреси", icon: MapiIcon },
   { href: "/settings/tags", label: "Тагове", icon: Tags, soon: true },
-  { href: "/settings/team", label: "Екип", icon: Users, soon: true },
+  { href: "/settings/team", label: "Екип и вход", icon: Users },
 ];
 
 export function SettingsNav() {

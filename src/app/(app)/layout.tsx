@@ -1,4 +1,6 @@
+import { redirect } from "next/navigation";
 import { AppRail } from "@/components/layout/app-rail";
+import { getCurrentAgent } from "@/lib/current-agent";
 import { Notifier } from "@/components/layout/notifier";
 import { PrefsSync } from "@/components/layout/prefs-sync";
 import { CaseyReminders } from "@/components/assistant/casey-run";
@@ -9,6 +11,8 @@ import { isTestMode } from "@/lib/test-mode";
 import { TestModeBanner } from "@/components/layout/test-mode-switch";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const me = await getCurrentAgent();
+  if (!me) redirect("/login");
   const [profiles, active, test] = await Promise.all([listProfiles(), getActiveProfile(), isTestMode()]);
   return (
     <div className="flex h-dvh w-full overflow-hidden">
@@ -16,6 +20,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         profiles={profiles.map((p) => ({ id: p.id, name: p.name, color: p.color }))}
         activeId={active?.id ?? null}
         testMode={test}
+        me={{ name: me.name, email: me.email }}
       />
       <PrefsSync />
       <Notifier />

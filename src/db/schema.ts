@@ -85,6 +85,15 @@ export const agents = pgTable("agents", {
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
   color: text("color").notNull().default("#6366f1"),
+  /** scrypt hash ("scrypt$salt$hash"); null = this agent can't sign in yet. */
+  passwordHash: text("password_hash"),
+  /** Admins manage the team (Настройки → Екип). The ADMIN_EMAIL login is always an admin. */
+  isAdmin: boolean("is_admin").notNull().default(false),
+  /** A disabled agent can't sign in and their sessions stop working. */
+  disabled: boolean("disabled").notNull().default(false),
+  /** Bumped to sign the agent out everywhere (a new password, "Изход от всички устройства"). */
+  sessionVersion: integer("session_version").notNull().default(0),
+  lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -748,3 +757,48 @@ export const streetLookups = pgTable("street_lookups", {
   lon: text("lon"),
   checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/* ───────────── Knowledge base (shared with the n8n bot) ───────────── */
+
+/**
+ * The team's rules, policies and reply templates, one text per version (the newest is in use).
+ * Кейси reads it for every draft; the n8n Gorgias bot reads and writes it over /api/kb.
+ */
+export const kbVersions = pgTable(
+  "kb_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    content: text("content").notNull(),
+    /** What changed, e.g. "Правило 27: тестери". */
+    note: text("note"),
+    /** Agent name, or "API" for a write over /api/kb. */
+    author: text("author"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("kb_versions_created_idx").on(t.createdAt)],
+);
+
+/* ───────────── Requests sent to the fulfillment CRM ───────────── */
+
+export type CrmRequestKind = "replacement" | "return";
+export type CrmRequestStatus = "sent" | "failed";
+
+/** A replacement / return the agent asked the CRM for from a conversation; a person approves it in the CRM. */
+export const crmRequests = pgTable(
+  "crm_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    conversationId: uuid("conversation_id").references(() => conversations.id, { onDelete: "set null" }),
+    orderNumber: text("order_number").notNull(),
+    kind: text("kind").$type<CrmRequestKind>().notNull(),
+    reason: text("reason").notNull(),
+    status: text("status").$type<CrmRequestStatus>().notNull(),
+    /** The CRM's id / link for the request, when it answered with one. */
+    crmId: text("crm_id"),
+    crmUrl: text("crm_url"),
+    error: text("error"),
+    agentId: uuid("agent_id").references(() => agents.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("crm_requests_conv_idx").on(t.conversationId)],
+);

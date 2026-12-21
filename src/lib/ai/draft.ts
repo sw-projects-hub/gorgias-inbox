@@ -9,11 +9,13 @@ import { eq } from "drizzle-orm";
 import { getAi, logUsage } from "./client";
 import { customerImages, imageBlocks } from "./images";
 import { customerHistory } from "./history";
+import { crmOrder, crmOrderText, crmSettings, crmStock, crmStockText } from "@/lib/crm/client";
+import { kbSystemBlock } from "@/lib/kb/service";
 
 const CHAT = new Set<string>(["facebook_messenger", "instagram_dm", "facebook_comments", "instagram_comments"]);
 const MAX_MESSAGES = 20;
 
-const SYSTEM = `You are the customer support agent of an online clothing store and write a draft reply to the customer. A human agent reviews and edits the draft before it is sent, and it is then translated into the customer's language, so:
+const SYSTEM = `You are the customer support agent of an online store and write a draft reply to the customer. A human agent reviews and edits the draft before it is sent, and it is then translated into the customer's language, so:
 
 - Write the draft in Bulgarian, whatever language the customer used.
 - Answer what the customer actually asked in their latest messages, using the conversation and the order data from Shopify. Be specific: order number, items, sizes, delivery status, tracking number and link when they help.
@@ -34,6 +36,8 @@ const SYSTEM = `You are the customer support agent of an online clothing store a
 - Friendly, warm and short. Address the customer politely by first name. No marketing language, no emojis unless the customer uses them.
 - Email: greeting, the answer in a few short paragraphs, sign-off "Поздрави,\\nЕкипът на {store}". Chat or comment: one to three short sentences, no greeting line or sign-off.
 - If the agent gave instructions, follow them: they decide what the reply says.
+- <crm> is the fulfillment CRM: the real state at the warehouse and the courier, and stock per SKU. For "where is my order" and "is it in stock" it is more exact than Shopify: prefer it. Say "back in stock" only when available > 0; for an expected delivery give its ETA as approximate. Never promise a cancellation the CRM says is not possible.
+- An INTERNAL NOTE starting with "AI SUGGESTED REPLY" is the team's n8n bot analysis of this ticket under the team's rules (damage triage, voucher ladder, authenticity, returns). Keep to its decision and offer unless the agent's instructions or newer messages say otherwise; write it as the Bulgarian draft.
 
 Return only the reply text, with no notes or explanations.`;
 
@@ -71,6 +75,20 @@ function orderText(o: ShopOrder, tracks: Map<string, Tracking>, transit: StoreTr
   if (o.statusPageUrl) lines.push(`Order status page: ${o.statusPageUrl}`);
   if (o.note) lines.push(`Staff note: ${o.note}`);
   return lines.join("\n");
+}
+
+/** The CRM's view of the customer's latest orders and the stock of their items (null when the CRM isn't connected). */
+async function crmContext(orders: ShopOrder[]) {
+  if (!orders.length || !(await crmSettings().catch(() => null))) return null;
+  const recent = orders.slice(0, 3);
+  const skus = [...new Set(recent.flatMap((o) => o.lineItems.nodes.map((l) => l.sku ?? "").filter(Boolean)))];
+  const [found, stock] = await Promise.all([
+    Promise.all(recent.map((o) => crmOrder(o.name, o.email).catch(() => null))),
+    crmStock(skus).catch(() => null),
+  ]);
+  const parts = found.filter((o) => !!o).map(crmOrderText);
+  if (stock) for (const sku of skus) parts.push(crmStockText(sku, stock.get(sku) ?? []));
+  return parts.length ? `<crm>\n${parts.join("\n")}\n</crm>` : null;
 }
 
 /**
@@ -131,8 +149,8 @@ export async function caseContext(conversationId: string, agentName: string | nu
   const ordersBlock =
     `<shopify_orders>\n${orderList.length ? orderList.join("\n\n") : orders?.connected ? "No orders found for this customer." : "Shopify is not connected."}\n</shopify_orders>` +
     (transitBlock ? `\n<delivery_times>\n${transitBlock}\n</delivery_times>` : "");
-  const [images, history] = await Promise.all([customerImages(conv.messages), customerHistory(conversationId)]);
-  return { conv, store, chat, context, ordersBlock, historyBlock: history.block, pastCases: history.cases, thread, images };
+  const [images, history, crmBlock] = await Promise.all([customerImages(conv.messages), customerHistory(conversationId), crmContext(shown.map((x) => x.o))]);
+  return { conv, store, chat, context, ordersBlock: ordersBlock + (crmBlock ? `\n${crmBlock}` : ""), historyBlock: history.block, pastCases: history.cases, thread, images };
 }
 
 /** A Bulgarian draft reply for a conversation, from the thread and the customer's Shopify orders. */
@@ -152,11 +170,12 @@ export async function draftReply(conversationId: string, instructions: string, a
     .filter(Boolean)
     .join("\n\n");
 
+  const kb = await kbSystemBlock();
   const res = await ai.client.messages.create({
     model: ai.model,
     max_tokens: 16000,
     output_config: { effort: "medium" },
-    system: SYSTEM.replace("{store}", store),
+    system: [{ type: "text", text: SYSTEM.replace("{store}", store) }, ...(kb ? [{ type: "text" as const, text: kb, cache_control: { type: "ephemeral" as const } }] : [])],
     messages: [{ role: "user", content: [...imageBlocks(images), { type: "text", text: prompt }] }],
   });
   logUsage("draft", res);

@@ -1,19 +1,25 @@
 import "server-only";
-import { asc, eq } from "drizzle-orm";
+import { cache } from "react";
+import { cookies } from "next/headers";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { agents } from "@/db/schema";
-import { listAccounts } from "@/lib/gorgias/accounts";
+import { readSessionValue, SESSION_COOKIE } from "@/lib/auth/session";
 
-/**
- * No login yet. "Me" is the Gorgias user of the first connected account,
- * falling back to the first agent. Replace with the signed-in user once auth is added.
- */
-export async function getCurrentAgent() {
-  const email = (await listAccounts())[0]?.email.toLowerCase();
-  if (email) {
-    const [me] = await db.select().from(agents).where(eq(agents.email, email)).limit(1);
-    if (me) return me;
-  }
-  const [agent] = await db.select().from(agents).orderBy(asc(agents.createdAt), asc(agents.name)).limit(1);
-  return agent ?? null;
+export type Agent = typeof agents.$inferSelect;
+
+/** The signed-in agent (once per request), or null: no cookie, a disabled agent, or a session signed out everywhere. */
+export const getCurrentAgent = cache(async (): Promise<Agent | null> => {
+  const s = readSessionValue((await cookies()).get(SESSION_COOKIE)?.value);
+  if (!s) return null;
+  const [me] = await db.select().from(agents).where(eq(agents.id, s.agentId)).limit(1);
+  if (!me || me.disabled || me.sessionVersion !== s.version) return null;
+  return me;
+});
+
+/** For server actions and pages that change the team: throws unless an admin is signed in. */
+export async function requireAdmin() {
+  const me = await getCurrentAgent();
+  if (!me?.isAdmin) throw new Error("Само администратор може да прави това.");
+  return me;
 }

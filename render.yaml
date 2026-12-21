@@ -20,3 +20,8 @@ services:
           property: connectionString
       - key: APP_SECRET
         generateValue: true
+      # The owner's login (always an admin). Set them in Render → Environment; at least 10 characters.
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
