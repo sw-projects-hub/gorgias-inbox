@@ -56,7 +56,8 @@ export async function CrmOrderBox({
         <span className="font-medium text-sky-900">{only ? `CRM · ${number.replace(/^#/, "")}` : "CRM"}</span>
         <span className={cn("rounded px-1.5 py-px text-[10.5px] font-medium", tone)}>{label}</span>
         <span className="ml-auto">
-          <CrmRequestButton conversationId={conversationId} orderNumber={number} email={email} />
+          {/* The CRM accepts a request only with the order's own email. */}
+          {email && <CrmRequestButton conversationId={conversationId} orderNumber={number} email={email} />}
         </span>
       </div>
       {order?.shipments.map((s, k) => {

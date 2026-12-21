@@ -56,7 +56,7 @@ export function CrmSettingsForm({ isAdmin, current, linkPattern }: { isAdmin: bo
             <Input
               type="password"
               autoComplete="off"
-              placeholder={current ? "Нов ключ (празно = същият)" : "API ключ само за четене (crm_ro_…)"}
+              placeholder={current ? "Нов ключ (празно = същият)" : "API ключ (crm_ro_… или crm_rw_…)"}
               value={key}
               onChange={(e) => setKey(e.target.value)}
             />
@@ -76,7 +76,7 @@ export function CrmSettingsForm({ isAdmin, current, linkPattern }: { isAdmin: bo
               )}
             </div>
             <p className="text-[11.5px] text-muted-foreground">
-              Ключът се прави в CRM-а: Настройки → API ключове → нов ключ с права <b>orders:read</b> и <b>stock:read</b> (и <b>requests:write</b> за заявки за замяна/връщане, щом CRM-ът ги поддържа). Без <b>orders:cancel</b>: анулирането остава в CRM-а и при бота. Пази се криптиран и не стига до браузъра.
+              Ключът се прави в CRM-а: Настройки → API ключове → нов ключ с права <b>orders:read</b> и <b>stock:read</b> (и <b>requests:write</b>, ако искаш бутона „Заявка към CRM“ за замяна/връщане; тогава ключът започва с crm_rw_). Без <b>orders:cancel</b>: анулирането остава в CRM-а и при бота. Пази се криптиран и не стига до браузъра.
             </p>
           </form>
         ) : (

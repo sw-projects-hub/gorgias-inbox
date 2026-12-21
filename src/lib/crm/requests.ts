@@ -9,7 +9,7 @@ import { CrmError, crmErrorText, crmFetch } from "./client";
  * approve; nothing is shipped or refunded from here (the CRM owner's rule: AI and the inbox never
  * cancel, ship or change money on their own).
  *
- * Contract proposed to the CRM (POST /api/v1/requests, scope requests:write):
+ * The CRM's contract (POST /api/v1/requests, scope requests:write, key crm_rw_; email must match the order):
  *   { order_number, email, kind: "replacement" | "return", reason, ticket_url?, inbox_url, agent }
  *   → 201 { id, url, status: "pending_review" } · 404 order not found · 409 { error: "duplicate", id, url }
  */
@@ -30,8 +30,8 @@ export async function sendCrmRequest(input: CrmRequestInput) {
   let crmId: string | null = null;
   let crmUrl: string | null = null;
   let error: string | null = null;
-  try {
-    const r = await crmFetch<{ id: string; url?: string }>("/requests", {
+  const send = (inboxUrl: string | null) =>
+    crmFetch<{ id: string; url?: string }>("/requests", {
       method: "POST",
       body: JSON.stringify({
         order_number: order,
@@ -39,15 +39,21 @@ export async function sendCrmRequest(input: CrmRequestInput) {
         kind: input.kind,
         reason: input.reason,
         ticket_url: input.ticketUrl,
-        inbox_url: input.inboxUrl,
+        inbox_url: inboxUrl,
         agent: input.agent?.name ?? null,
       }),
+    });
+  try {
+    // The CRM takes inbox_url only on the host set in its INBOX_BASE_URL (400 otherwise): then once more without it.
+    const r = await send(input.inboxUrl).catch((e) => {
+      if (e instanceof CrmError && e.status === 400) return send(null);
+      throw e;
     });
     crmId = r.id ?? null;
     crmUrl = r.url ?? null;
   } catch (e) {
     if (e instanceof CrmError && e.status === 409) error = "Вече има такава заявка в CRM-а.";
-    else if (e instanceof CrmError && e.status === 404) error = "CRM-ът не намери поръчката (или още не поддържа заявки).";
+    else if (e instanceof CrmError && e.status === 404) error = "CRM-ът не намери поръчка с този номер и имейл.";
     else if (e instanceof CrmError && e.status === 403) error = "Ключът към CRM-а няма право requests:write.";
     else error = crmErrorText(e);
   }
