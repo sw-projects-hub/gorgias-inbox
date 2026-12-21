@@ -35,7 +35,8 @@ export function norm(s: string) {
  * "ul. Długa 5/12" → "ul. Długa", "Dlouhá 12" → "Dlouhá". Null for courier offices and lockers.
  */
 export function streetOf(address1: string): string | null {
-  if (!address1.trim() || OFFICE.test(address1)) return null;
+  // "Unnamed road, village" (Greek villages): there is no street to look up.
+  if (!address1.trim() || OFFICE.test(address1) || /^unnamed road\b/i.test(address1.trim())) return null;
   const head = address1.split(/[,;]| - /)[0];
   // Drop the house number and anything after it ("12", "12A", "5/12", "No 60В", "č. 7").
   const name = head
@@ -62,6 +63,8 @@ async function photon(q: string, cc: string): Promise<Hit[]> {
         if (road) address.road = road;
         if (p.housenumber) address.house_number = p.housenumber;
         if (p.postcode) address.postcode = p.postcode;
+        // Where it is: a street of the same name may be in many towns.
+        for (const k of ["city", "district", "locality"] as const) if (p[k]) address[k] = p[k]!;
         return { lat: "", lon: "", address };
       });
   });
@@ -242,8 +245,15 @@ export async function postcodeFor(address1: string, city: string, countryCode: s
       const [from, to] = hn.split(/[/-]/).map((x) => parseInt(x, 10));
       return from === num || (!!to && to > from && num >= from && num <= to && (num - from) % 2 === 0);
     };
+    // Photon searches the whole country: "Via Bengasi 12 Grosseto" also brings Via Bengasi 12 in Livorno. Only the order's town counts.
+    const town = norm(city);
+    const inTown = (h: Hit) =>
+      ["city", "district", "locality"].some((k) => {
+        const v = h.address?.[k] ? norm(h.address[k]) : "";
+        return !!v && (v === town || v.includes(town) || town.includes(v));
+      });
     // Photon (same OpenStreetMap data) finds compound numbers ("10/16") that Nominatim misses.
-    const building = Number.isFinite(num) ? (await photon(`${bareStreet(line)} ${city}`, cc)).find(isBuilding) : undefined;
+    const building = Number.isFinite(num) ? (await photon(`${bareStreet(line)} ${city}`, cc)).find((h) => isBuilding(h) && inTown(h)) : undefined;
     exact = building?.address?.postcode ?? null;
     for (const street of [...new Set([line, bareStreet(line)])]) {
       if (exact) break;

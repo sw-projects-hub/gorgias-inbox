@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ComponentType } from "react";
-import { Bot, ChartNoAxesColumn, ClipboardList, Inbox, LogOut, PackageOpen, Settings, Users } from "lucide-react";
+import { ChartNoAxesColumn, ClipboardList, Inbox, LogOut, PackageOpen, Settings, Users } from "lucide-react";
 import { logout } from "@/app/login/actions";
 import { MapiIcon } from "@/components/mapcho/mapi-icon";
+import { CaseyIcon } from "@/components/assistant/casey-icon";
+import { NotificationBell } from "@/components/layout/notification-bell";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { ProfileSwitcher, type ProfileOption } from "./profile-switcher";
@@ -20,11 +22,11 @@ const SECTIONS: { title: string; items: Item[] }[] = [
   {
     title: "Имейли",
     items: [
-      { href: "/assistant", label: "Начало · Кейси", icon: Bot },
+      { href: "/assistant", label: "Начало · Кейси", icon: CaseyIcon },
       { href: "/inbox", label: "Входящи", icon: Inbox },
       { href: "/customers", label: "Клиенти", icon: Users, soon: true },
       { href: "/returns", label: "Връщане / Замяна", icon: PackageOpen },
-      { href: "/reports", label: "Статистика", icon: ChartNoAxesColumn, soon: true },
+      { href: "/reports", label: "Статистика", icon: ChartNoAxesColumn },
     ],
   },
   {
@@ -102,6 +104,7 @@ export function AppRail({
       ))}
 
       <div className="mt-auto flex flex-col items-center gap-1">
+        <NotificationBell />
         <TestModeSwitch on={testMode} />
         <RailLink href="/settings" label="Настройки и канали" icon={Settings} issues={issues} />
         <Tooltip>

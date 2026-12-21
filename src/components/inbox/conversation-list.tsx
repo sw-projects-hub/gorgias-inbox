@@ -40,6 +40,7 @@ import {
   PRIORITY_LABELS,
   SORT_KEYS,
   SORT_LABELS,
+  VIEW_LABELS,
   type InboxFilters,
 } from "@/lib/inbox/filters";
 import type { ConversationListItem, SidebarData } from "@/lib/inbox/queries";
@@ -75,6 +76,16 @@ export function ConversationList({
   const visible = useMemo(() => new Set(items.map((i) => i.id)), [items]);
   const sel = [...selected].filter((id) => visible.has(id));
 
+  // An empty list for a channel or store whose sidebar count says it has open cases: they are in another view.
+  const plainFilter = !filters.q && !filters.tag && !filters.priority && !filters.assignee;
+  const elsewhere =
+    items.length === 0 && plainFilter && filters.view !== "inbox" && filters.view !== "all"
+      ? filters.channel && !filters.channel.startsWith("type:")
+        ? (sidebar.channelCounts[filters.channel] ?? 0)
+        : filters.store && !filters.channel
+          ? (sidebar.storeCounts[filters.store] ?? 0)
+          : 0
+      : 0;
   const go = (patch: Parameters<typeof inboxHref>[1]) => router.push(inboxHref(filters, patch), { scroll: false });
 
   // Debounced search into the URL.
@@ -321,7 +332,19 @@ export function ConversationList({
               <InboxIcon className="size-5 text-muted-foreground" />
             </div>
             <p className="text-sm font-medium">Няма разговори тук</p>
-            <p className="text-xs text-muted-foreground">Пробвай друг изглед или изчисти филтрите.</p>
+            {elsewhere > 0 ? (
+              <>
+                <p className="max-w-64 text-xs text-muted-foreground">
+                  {elsewhere === 1 ? "Има 1 отворен кейс" : `Има ${elsewhere} отворени кейса`}, които не са в „{VIEW_LABELS[filters.view]}“: например чакат
+                  повече от 30 дни (те са в „Стари без отговор“) или вече си отговорил.
+                </p>
+                <Button size="sm" variant="outline" className="mt-1" onClick={() => go({ view: "inbox", c: undefined })}>
+                  Покажи {elsewhere === 1 ? "го" : "ги"}
+                </Button>
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground">Пробвай друг изглед или изчисти филтрите.</p>
+            )}
           </div>
         ) : (
           <ul>

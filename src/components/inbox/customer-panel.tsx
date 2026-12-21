@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { AtSign, MapPin, Phone, Mail } from "lucide-react";
 import { money } from "@/lib/format";
+import { instagramUrl } from "@/lib/instagram";
 import type { ConversationDetail } from "@/lib/inbox/queries";
 import { FacebookGlyph } from "@/components/channel-icon";
 import { PersonAvatar } from "./bits";
@@ -71,7 +72,17 @@ export function CustomerPanel({ conv, aiEnabled }: { conv: ConversationDetail; a
         <div className="space-y-2">
           {c.email && <Row icon={<Mail />}>{c.email}</Row>}
           {c.phone && <Row icon={<Phone />}>{c.phone}</Row>}
-          {c.instagramHandle && <Row icon={<AtSign />}>{c.instagramHandle}</Row>}
+          {c.instagramHandle && (
+            <Row icon={<AtSign />}>
+              {instagramUrl(c.instagramHandle) ? (
+                <a href={instagramUrl(c.instagramHandle)!} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                  {c.instagramHandle}
+                </a>
+              ) : (
+                c.instagramHandle
+              )}
+            </Row>
+          )}
           {c.facebookName && <Row icon={<FacebookGlyph />}>{c.facebookName}</Row>}
           {c.location && <Row icon={<MapPin />}>{c.location}</Row>}
         </div>

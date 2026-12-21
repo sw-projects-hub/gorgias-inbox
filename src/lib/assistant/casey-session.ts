@@ -7,8 +7,10 @@ import { pushPref } from "@/lib/prefs-sync";
 
 /* A Кейси mode "run": the queue the agent chose and how far they got. Kept per browser. */
 
-export type CaseyPeriod = "today" | "2d" | "3d" | "7d" | "all";
-export type CaseySettings = { order: CaseyOrder; period: CaseyPeriod; storeOrder: string[]; storeSplash: boolean; only?: string | null; mode?: "plan" | "manual" };
+export type CaseyPeriod = "today" | "2d" | "3d" | "7d" | "all" | "custom";
+/** Days picked by hand, "YYYY-MM-DD", both included. */
+export type CaseyRange = { from: string; to: string };
+export type CaseySettings = { order: CaseyOrder; period: CaseyPeriod; storeOrder: string[]; storeSplash: boolean; only?: string | null; mode?: "plan" | "manual"; range?: CaseyRange | null };
 export type CaseySession = {
   settings: CaseySettings;
   items: CaseyQueueItem[];
@@ -93,11 +95,31 @@ export function markDone(id: string) {
 
 /** Where the period starts, in the agent's own time zone. */
 export function periodStart(p: CaseyPeriod): string | null {
-  if (p === "all") return null;
+  if (p === "all" || p === "custom") return null;
   const d = new Date();
   d.setHours(0, 0, 0, 0);
   d.setDate(d.getDate() - ({ today: 0, "2d": 1, "3d": 2, "7d": 6 } as const)[p]);
   return d.toISOString();
+}
+
+/** A day as "YYYY-MM-DD" in the agent's own time zone. */
+export function dayKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** The days picked by hand, as times: from the first day's start to the end of the last one. */
+export function rangeBounds(r: CaseyRange): { since: string; until: string } {
+  const [a, b] = r.from <= r.to ? [r.from, r.to] : [r.to, r.from];
+  const since = new Date(`${a}T00:00:00`);
+  const until = new Date(`${b}T00:00:00`);
+  until.setDate(until.getDate() + 1);
+  return { since: since.toISOString(), until: until.toISOString() };
+}
+
+/** Where the cases' last message must fall for the chosen period. */
+export function periodBounds(s: CaseySettings): { since: string | null; until: string | null } {
+  if (s.period === "custom" && s.range) return rangeBounds(s.range);
+  return { since: periodStart(s.period), until: null };
 }
 
 /**

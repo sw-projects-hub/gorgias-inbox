@@ -40,11 +40,11 @@ import type { LinkedIdentity } from "@/lib/links/service";
 import { cn } from "@/lib/utils";
 import { Robot } from "./robot";
 import { CaseyShopifyPanel, CaseyThreadPanel } from "./casey-thread";
-import { useSidePanel } from "@/lib/assistant/casey-thread-pref";
 import { useOrdersFound } from "@/lib/assistant/orders-found";
 import { fillComposer } from "./casey-events";
 import { CaseyReply } from "./casey-reply";
-import { setCaseyMode, useCaseyMode } from "@/lib/assistant/casey-mode-pref";
+import { ChannelBadge } from "./channel-look";
+import { callCasey } from "@/lib/assistant/casey-mode-pref";
 import { ago, clockTime, useNow, waitFor } from "@/lib/assistant/casey-session";
 
 /* ───────────── Looks per mood ───────────── */
@@ -55,6 +55,16 @@ const THEME: Record<Mood, { aura: string; ring: string; chip: string; line: stri
   upset: { aura: "from-amber-400/35 via-orange-400/15", ring: "ring-amber-200", chip: "bg-amber-500", line: "Клиентът е разстроен", particle: "💧" },
   neutral: { aura: "from-indigo-500/30 via-violet-500/15", ring: "ring-indigo-200", chip: "bg-indigo-600", line: "Клиентът е спокоен", particle: "✦" },
   happy: { aura: "from-emerald-400/35 via-teal-400/15", ring: "ring-emerald-200", chip: "bg-emerald-600", line: "Клиентът е доволен", particle: "💚" },
+};
+
+/** The whole Кейси mode screen takes the customer's mood. */
+const MOOD_BG: Record<Mood | "spam", string> = {
+  furious: "radial-gradient(ellipse at top left, #8a1c1c 0%, #3d0d0d 45%, #160606 100%)",
+  angry: "radial-gradient(ellipse at top left, #7a1f35 0%, #2e0e18 45%, #13070b 100%)",
+  upset: "radial-gradient(ellipse at top left, #7a4a12 0%, #2e1c08 45%, #140c05 100%)",
+  neutral: "radial-gradient(ellipse at top left, #3b1d6e 0%, #1b1233 45%, #0f0b1f 100%)",
+  happy: "radial-gradient(ellipse at top left, #0f6150 0%, #0b2b26 45%, #06120f 100%)",
+  spam: "radial-gradient(ellipse at top left, #3f3f46 0%, #18181b 45%, #09090b 100%)",
 };
 
 const SPAM_THEME = { aura: "from-zinc-500/35 via-slate-400/15", ring: "ring-zinc-300", chip: "bg-zinc-800", line: "Подозрително · май е спам", particle: "❔" };
@@ -79,7 +89,7 @@ function LinkedChip({ linked, onNavigate }: { linked: LinkedIdentity; onNavigate
   const first = linked.profiles[0]?.name ?? linked.ties[0]?.name ?? linked.ties[0]?.email ?? `поръчка ${linked.ties[0]?.order}`;
   const more = linked.profiles.length > 1 ? ` +${linked.profiles.length - 1}` : "";
   return (
-    <span className="group/linked relative inline-flex shrink-0 cursor-default items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[11.5px] font-medium text-indigo-700 ring-1 ring-indigo-200">
+    <span className="group/linked relative inline-flex shrink-0 cursor-default items-center gap-1 rounded-full bg-indigo-400/15 px-2 py-0.5 text-[11.5px] font-medium text-indigo-200 ring-1 ring-indigo-400/30">
       <Link2 className="size-3" /> Свързан с {first}
       {more}
       <span className="absolute top-full left-0 z-30 hidden pt-1.5 group-hover/linked:block">
@@ -120,7 +130,7 @@ function LinkedChip({ linked, onNavigate }: { linked: LinkedIdentity; onNavigate
 /** "3 earlier cases": the customer has written before. */
 function PastChip({ past, nowMs }: { past: PastCase[]; nowMs: number }) {
   return (
-    <span className="group/past relative inline-flex cursor-default items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-sky-800 ring-1 ring-sky-200">
+    <span className="group/past relative inline-flex cursor-default items-center gap-1 rounded-full bg-sky-400/15 px-2 py-0.5 text-[11.5px] text-sky-200 ring-1 ring-sky-400/30">
       <History className="size-3" /> {past.length} {past.length === 1 ? "друг кейс" : "други кейса"}
       <span className="pointer-events-none absolute top-full left-0 z-20 mt-1.5 hidden w-72 space-y-1 rounded-xl bg-white p-2.5 text-[11.5px] text-zinc-700 shadow-xl ring-1 ring-zinc-200 group-hover/past:block">
         <span className="block font-semibold text-zinc-900">Кейси вижда и тези разговори:</span>
@@ -236,11 +246,11 @@ function useTypewriter(text: string) {
 function Summary({ text }: { text: string }) {
   const { shown, done } = useTypewriter(text);
   return (
-    <p className="relative text-[15.5px] leading-relaxed text-zinc-800">
+    <p className="relative text-[15.5px] leading-relaxed text-white/90">
       <span className="invisible">{text}</span>
       <span className="absolute inset-0">
         {shown}
-        {!done && <span className="ml-0.5 inline-block h-[1em] w-[2px] translate-y-[2px] bg-violet-500" style={{ animation: "caret-blink 0.9s step-end infinite" }} />}
+        {!done && <span className="ml-0.5 inline-block h-[1em] w-[2px] translate-y-[2px] bg-violet-300" style={{ animation: "caret-blink 0.9s step-end infinite" }} />}
       </span>
     </p>
   );
@@ -318,26 +328,9 @@ export function CaseyModePopup({
 }) {
   const [notSpam, setNotSpam] = useState(false);
   const nowMs = useNow();
-  const thread = useSidePanel("casey-thread");
-  // Shopify opens by itself when the customer has orders; the button overrides that for this case.
   const ordersFound = useOrdersFound(conversationId);
-  const [shopPick, setShopPick] = useState<boolean | null>(null);
-  const [shopClosing, setShopClosing] = useState(false);
-  const shopOpen = !!shopify && (shopPick ?? (ordersFound ?? 0) > 0);
-  const shop = {
-    open: shopOpen,
-    closing: shopClosing,
-    shown: shopOpen && !shopClosing,
-    toggle: () => {
-      if (!shopOpen) return setShopPick(true);
-      if (shopClosing) return;
-      setShopClosing(true);
-      setTimeout(() => {
-        setShopPick(false);
-        setShopClosing(false);
-      }, 300);
-    },
-  };
+  /** The left column: the conversation, or the customer's orders. */
+  const [leftPick, setLeftPick] = useState<"thread" | "shop" | null>(null);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [custom, setCustom] = useState("");
@@ -414,135 +407,111 @@ export function CaseyModePopup({
   const theme = spam ? SPAM_THEME : THEME[mood];
   const intent = data?.insight.intent ?? "other";
 
+  const left: "thread" | "shop" = leftPick ?? "thread";
+  const pct = run ? Math.round((run.done / Math.max(1, run.total)) * 100) : 0;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal aria-label="Кейси мод">
-      <div className="absolute inset-0 bg-zinc-950/45 backdrop-blur-sm" style={{ animation: "casey-fade 0.25s ease-out both" }} onClick={writing ? undefined : onHide} />
-
-      {/* prev / next */}
-
-      <div className="pointer-events-none relative flex w-full max-w-[calc(48rem+2*(min(380px,26vw)+1rem)+8rem)] items-stretch justify-center [perspective:1400px]">
-      {/* prev / next: always beside the whole group, never under a panel */}
-      <div className="pointer-events-auto mr-4 flex shrink-0 items-center">
-        <NavArrow inline side="left" disabled={!prevId} onClick={() => prevId && onNavigate(prevId)} />
-      </div>
-      {shop.open && shopify && (
-        // Shopify on the left, mirrored: its slot grows from nothing too.
+    <div
+      className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-[#0f0b1f] text-white"
+      role="dialog"
+      aria-modal
+      aria-label="Кейси мод"
+      style={{ animation: "casey-fade 0.25s ease-out both" }}
+    >
+      {/* The background fades into the customer's mood */}
+      {(Object.keys(MOOD_BG) as (keyof typeof MOOD_BG)[]).map((k) => (
         <div
-          className="pointer-events-auto relative shrink-0 self-stretch"
-          style={{ animation: `${shop.closing ? "thread-slot-out 0.3s cubic-bezier(.4,0,.2,1)" : "thread-slot-in 0.32s cubic-bezier(.22,1,.36,1)"} both` }}
-        >
-          {/* Absolute, so the panels take the popup's height instead of setting it. */}
-          <div className="absolute inset-y-0 right-0 pr-4">
-            <CaseyShopifyPanel closing={shop.closing} onClose={shop.toggle}>
-              {shopify}
-            </CaseyShopifyPanel>
-          </div>
+          key={k}
+          aria-hidden
+          className="pointer-events-none absolute inset-0 transition-opacity duration-1000 ease-out"
+          style={{ background: MOOD_BG[k], opacity: (spam ? "spam" : mood) === k ? 1 : 0 }}
+        />
+      ))}
+      {/* Top bar: who, where in the run, and the way out */}
+      <div className="relative flex shrink-0 items-center gap-3 px-6 pt-4 pb-3">
+        <span className="text-[15px] font-semibold tracking-tight">Кейси мод</span>
+        <span className="flex min-w-0 items-center gap-2 text-[13px] text-white/70">
+          <ChannelBadge type={channelType} />
+          {gorgiasUrl ? (
+            <a href={gorgiasUrl} target="_blank" rel="noreferrer" title="Отвори кейса в Gorgias" className="group/name inline-flex min-w-0 items-center gap-1 font-semibold text-white hover:text-violet-200">
+              <span className="truncate">{customer}</span>
+              <ExternalLink className="size-3 shrink-0 opacity-60 group-hover/name:opacity-100" />
+            </a>
+          ) : (
+            <span className="truncate font-semibold text-white">{customer}</span>
+          )}
+          {store && (
+            <>
+              <span className="size-1.5 shrink-0 rounded-full" style={{ background: storeColor ?? "#a1a1aa" }} />
+              <span className="truncate">{store}</span>
+            </>
+          )}
+        </span>
+        <div className="ml-auto flex items-center gap-2">
+          {run && <RunCounter run={run} />}
+          <button type="button" onClick={onClose} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] text-white/75 hover:bg-white/10 hover:text-white" title="Изключи Кейси мод (Esc)">
+            <X className="size-4" /> Изход <kbd className="rounded bg-white/10 px-1 text-[10.5px]">Esc</kbd>
+          </button>
+        </div>
+      </div>
+      {run && (
+        <div className="relative mx-6 h-1 shrink-0 overflow-hidden rounded-full bg-white/10" title={`${run.done} от ${run.total} готови`}>
+          <div className="h-full rounded-full bg-gradient-to-r from-violet-400 via-fuchsia-400 to-amber-300 transition-[width] duration-700" style={{ width: `${Math.max(2, pct)}%` }} />
         </div>
       )}
-      <div className="pointer-events-auto relative flex w-3xl min-w-0 shrink flex-col">
-      {/* Above the window: when they wrote, how long they wait, and who else they are. */}
-      {nowMs > 0 && (
-        <div className="absolute bottom-full left-0 z-10 mb-2.5 flex flex-wrap items-center gap-1.5 px-2" style={{ animation: "casey-fade 0.4s ease-out 0.15s both" }}>
-          <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[11.5px] text-zinc-600 shadow-sm backdrop-blur" title={`Писа ${ago(lastMessageAt, nowMs)}`}>
-            <Mail className="size-3" /> {clockTime(lastMessageAt, nowMs)}
-          </span>
-          {waitingSince && (
-            <span
-              className={cn(
-                "inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[11.5px] text-zinc-600 shadow-sm backdrop-blur",
-                nowMs - new Date(waitingSince).getTime() > 24 * 3_600_000
-                  ? "font-semibold text-red-600"
-                  : nowMs - new Date(waitingSince).getTime() > 6 * 3_600_000
-                    ? "font-medium text-amber-700"
-                    : "",
-              )}
-            >
-              <Hourglass className="size-3" /> чака {waitFor(waitingSince, nowMs)}
-            </span>
-          )}
-          {data && data.insight.unanswered >= 2 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-1 text-[11.5px] font-semibold text-white shadow-sm" title="Съобщения от клиента след последния ни отговор">
-              <MessagesSquare className="size-3" /> писа {data.insight.unanswered} пъти без отговор
-            </span>
-          )}
-          {data && data.past.length > 0 && <PastChip past={data.past} nowMs={nowMs} />}
-          {linked && (linked.profiles.length > 0 || linked.ties.length > 0) && <LinkedChip linked={linked} onNavigate={onNavigate} />}
-        </div>
-      )}
-      <div
-        key={conversationId}
-        className={cn("relative max-h-[82vh] min-w-0 overflow-y-auto rounded-[28px] bg-white shadow-2xl ring-1", theme.ring)}
-        style={{ animation: "casey-pop 0.5s cubic-bezier(.2,.9,.25,1.1) both" }}
-      >
-        <div className={cn("pointer-events-none absolute inset-x-0 top-0 h-72 bg-gradient-to-b to-transparent transition-colors duration-700", theme.aura)} />
-        {run && <RunBar run={run} />}
 
-        {/* header */}
-        <div className="relative flex items-center gap-2 px-6 pt-5">
-          <div className="flex min-w-0 items-center gap-2 text-[12.5px] text-zinc-500">
-            <ChannelIcon type={channelType} className="size-4 shrink-0" />
-            {gorgiasUrl ? (
-              <a
-                href={gorgiasUrl}
-                target="_blank"
-                rel="noreferrer"
-                title="Отвори кейса в Gorgias"
-                className="group/name inline-flex min-w-0 items-center gap-1 text-[15px] font-semibold text-zinc-900 decoration-violet-400 underline-offset-4 hover:text-violet-700 hover:underline"
-              >
-                <span className="truncate">{customer}</span>
-                <ExternalLink className="size-3 shrink-0 opacity-0 transition group-hover/name:opacity-100" />
-              </a>
-            ) : (
-              <span className="truncate text-[15px] font-semibold text-zinc-900">{customer}</span>
-            )}
-            {store && (
-              <>
-                <span className="size-1.5 shrink-0 rounded-full" style={{ background: storeColor ?? "#a1a1aa" }} />
-                <span className="truncate">{store}</span>
-              </>
-            )}
-          </div>
-          <div className="ml-auto flex items-center gap-1">
-            {shopify && (
-              <PanelButton on={shop.shown} tone="emerald" onClick={shop.toggle} title="Поръчки в Shopify">
-                <ShoppingBag key={String(shop.shown)} className="size-4" style={{ animation: "chat-pop 0.5s cubic-bezier(.3,1.6,.5,1) both" }} />
-              </PanelButton>
-            )}
-            <PanelButton on={thread.shown} tone="violet" onClick={thread.toggle} title="Разговорът">
-              <MessagesSquare key={String(thread.shown)} className="size-4" style={{ animation: "chat-pop 0.5s cubic-bezier(.3,1.6,.5,1) both" }} />
-            </PanelButton>
-            <span className="mx-1.5 h-5 w-px bg-black/10" />
-            {run && <RunCounter run={run} />}
-            <button type="button" onClick={onClose} className="rounded-full p-1.5 text-zinc-500 hover:bg-black/5" aria-label="Изключи Кейси мод (Esc)" title="Изключи Кейси мод (Esc)">
-              <X className="size-4" />
-            </button>
-          </div>
+      {/* Кейси says what the case is about */}
+      <div key={`say-${conversationId}`} className="relative flex shrink-0 items-center gap-4 px-6 pt-4 pb-3" style={{ animation: "casey-pop 0.45s cubic-bezier(.2,.9,.25,1.1) both" }}>
+        <div className="relative h-[120px] w-[110px] shrink-0">
+          {data && <Particles mood={mood} particle={spam ? SPAM_THEME.particle : undefined} />}
+          <Robot mood={data || error ? "idle" : "thinking"} emotion={spam ? "suspicious" : mood} className="absolute inset-x-0 bottom-0 mx-auto w-24" />
+          {data && (
+            <div key={spam ? "spam" : intent} className="absolute -top-1 -right-6 origin-bottom-left scale-[0.6]" style={{ animation: "casey-pop 0.5s ease-out 0.35s both" }}>
+              {spam ? <SpamScene /> : <Scene intent={intent} />}
+            </div>
+          )}
         </div>
-
-        {/* Кейси + summary */}
-        <div className="relative grid items-center gap-5 px-6 pt-4 pb-6 sm:grid-cols-[170px_1fr]">
-          <div className="relative mx-auto h-[190px] w-[160px]">
-            {data && <Particles mood={mood} particle={spam ? SPAM_THEME.particle : undefined} />}
-            <Robot mood={data || error ? "idle" : "thinking"} emotion={spam ? "suspicious" : mood} className="absolute inset-x-0 bottom-0 mx-auto w-36" />
-            {data && (
-              <div key={spam ? "spam" : intent} className="absolute top-2 -right-4 origin-bottom-left scale-[0.8]" style={{ animation: "casey-pop 0.5s ease-out 0.35s both" }}>
-                {spam ? <SpamScene /> : <Scene intent={intent} />}
+        <div className="relative min-w-0 flex-1 rounded-2xl bg-white/[0.07] px-5 py-4 text-white shadow-xl ring-1 ring-white/15 backdrop-blur-md">
+          <div className="relative space-y-2.5">
+            {nowMs > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[11.5px] text-white/75" title={`Писа ${ago(lastMessageAt, nowMs)}`}>
+                  <Mail className="size-3" /> {clockTime(lastMessageAt, nowMs)}
+                </span>
+                {waitingSince && (
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[11.5px] text-white/75",
+                      nowMs - new Date(waitingSince).getTime() > 24 * 3_600_000
+                        ? "bg-red-500/25! font-semibold text-red-200!"
+                        : nowMs - new Date(waitingSince).getTime() > 6 * 3_600_000
+                          ? "bg-amber-400/20! font-medium text-amber-200!"
+                          : "",
+                    )}
+                  >
+                    <Hourglass className="size-3" /> чака {waitFor(waitingSince, nowMs)}
+                  </span>
+                )}
+                {data && data.insight.unanswered >= 2 && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-0.5 text-[11.5px] font-semibold text-white" title="Съобщения от клиента след последния ни отговор">
+                    <MessagesSquare className="size-3" /> писа {data.insight.unanswered} пъти без отговор
+                  </span>
+                )}
+                {data && data.past.length > 0 && <PastChip past={data.past} nowMs={nowMs} />}
+                {linked && (linked.profiles.length > 0 || linked.ties.length > 0) && <LinkedChip linked={linked} onNavigate={onNavigate} />}
               </div>
             )}
-          </div>
-
-          <div className="min-w-0 space-y-3">
             {data ? (
               <>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className={cn("rounded-full px-2.5 py-1 text-[11.5px] font-semibold text-white", theme.chip)}>
                     {spam ? "🕵️" : MOOD_META[mood].emoji} {theme.line}
                   </span>
-                  <span className="text-[12px] text-zinc-500">
+                  <span className="text-[12px] text-white/60">
                     · {INTENT_META[intent].emoji} {INTENT_META[intent].label}
                   </span>
                   {data.insight.urgency >= 4 && (
-                    <span className="text-[12px] font-semibold text-red-600" title={`Спешност ${data.insight.urgency} от 5`}>
+                    <span className="text-[12px] font-semibold text-red-300" title={`Спешност ${data.insight.urgency} от 5`}>
                       · спешно
                     </span>
                   )}
@@ -551,15 +520,15 @@ export function CaseyModePopup({
                   <Summary text={data.insight.summary} />
                 </div>
                 {data.relay && (
-                  <div className="flex items-start gap-2 rounded-xl bg-sky-50 px-3 py-2 text-[12.5px] text-sky-900 ring-1 ring-sky-200">
-                    <Forward className="mt-0.5 size-4 shrink-0 text-sky-600" />
+                  <div className="flex items-start gap-2 rounded-xl bg-sky-400/10 px-3 py-2 text-[12.5px] text-sky-100 ring-1 ring-sky-400/25">
+                    <Forward className="mt-0.5 size-4 shrink-0 text-sky-300" />
                     <span>
                       Това е известие от платформа{data.relay.emails.length ? <> за <b>{data.relay.emails.join(", ")}</b></> : null}.{" "}
                       {data.relay.targetId ? (
                         <>
                           Ще пиша на клиента в <b>неговия кейс</b>
                           {data.relay.targetSubject ? <> „{data.relay.targetSubject}“</> : null}, не на Shopify.{" "}
-                          <button type="button" onClick={() => onNavigate(data.relay!.targetId!)} className="font-semibold text-sky-700 underline-offset-2 hover:underline">
+                          <button type="button" onClick={() => onNavigate(data.relay!.targetId!)} className="font-semibold text-sky-200 underline-offset-2 hover:underline">
                             Отвори го →
                           </button>
                         </>
@@ -570,7 +539,7 @@ export function CaseyModePopup({
                   </div>
                 )}
                 {spam && (
-                  <div className="space-y-2 rounded-xl bg-zinc-900 px-3 py-2.5 text-[12.5px] text-white shadow-md" style={{ animation: "card-in 0.4s ease-out both" }}>
+                  <div className="space-y-2 rounded-xl bg-black/40 px-3 py-2.5 ring-1 ring-white/10 text-[12.5px] text-white shadow-md" style={{ animation: "card-in 0.4s ease-out both" }}>
                     <div className="flex items-start gap-1.5">
                       <ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-300" />
                       <span>
@@ -595,7 +564,7 @@ export function CaseyModePopup({
                   </div>
                 )}
                 {data.insight.warning && (
-                  <div className="flex items-start gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-[12.5px] text-amber-900 ring-1 ring-amber-200">
+                  <div className="flex items-start gap-1.5 rounded-xl bg-amber-400/10 px-3 py-2 text-[12.5px] text-amber-100 ring-1 ring-amber-400/25">
                     <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
                     <span>{data.insight.warning}</span>
                   </div>
@@ -603,25 +572,25 @@ export function CaseyModePopup({
               </>
             ) : error ? (
               <div className="space-y-2">
-                <p className="rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-800">{error}</p>
+                <p className="rounded-xl bg-red-500/15 px-3 py-2 text-[13px] text-red-200">{error}</p>
                 <button
                   type="button"
                   onClick={() => {
                     setError(null);
                     setAttempt((a) => a + 1);
                   }}
-                  className="text-[12.5px] font-medium text-indigo-600 hover:underline"
+                  className="text-[12.5px] font-medium text-violet-300 hover:underline"
                 >
                   Опитай пак
                 </button>
               </div>
             ) : (
               <div className="space-y-3">
-                <p className="text-[15px] text-zinc-600">Чета имейла и мисля как да отговорим…</p>
+                <p className="text-[15px] text-white/70">Чета имейла и мисля как да отговорим…</p>
                 {[90, 100, 70].map((w) => (
                   <div
                     key={w}
-                    className="h-3.5 rounded-full bg-[linear-gradient(90deg,#f4f4f5_25%,#e0e7ff_50%,#f4f4f5_75%)] bg-[length:200%_100%]"
+                    className="h-3.5 rounded-full bg-[linear-gradient(90deg,rgba(255,255,255,.06)_25%,rgba(167,139,250,.28)_50%,rgba(255,255,255,.06)_75%)] bg-[length:200%_100%]"
                     style={{ width: `${w}%`, animation: "shimmer 1.4s linear infinite" }}
                   />
                 ))}
@@ -629,10 +598,42 @@ export function CaseyModePopup({
             )}
           </div>
         </div>
+      </div>
 
+      {/* The conversation (or the orders) on the left, the answer on the right */}
+      <div className="relative grid min-h-0 flex-1 gap-4 px-6 pb-3 lg:grid-cols-[minmax(340px,1fr)_minmax(0,1.4fr)]">
+        <div className="hidden min-h-0 flex-col gap-2 lg:flex">
+          <div className="flex shrink-0 gap-1 text-[12.5px]">
+            {(["thread", "shop"] as const)
+              .filter((t) => t === "thread" || shopify)
+              .map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setLeftPick(t)}
+                  className={cn("inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 transition", left === t ? "bg-white/15 font-medium text-white" : "text-white/60 hover:bg-white/10 hover:text-white")}
+                >
+                  {t === "thread" ? <MessagesSquare className="size-3.5" /> : <ShoppingBag className="size-3.5" />}
+                  {t === "thread" ? "Разговорът" : "Поръчки в Shopify"}
+                  {t === "shop" && (ordersFound ?? 0) > 0 && <span className="rounded-full bg-emerald-400/20 px-1.5 text-[10.5px] text-emerald-200 tabular-nums">{ordersFound}</span>}
+                </button>
+              ))}
+          </div>
+          <div className="min-h-0 flex-1">
+            {left === "shop" && shopify ? (
+              <CaseyShopifyPanel embedded onClose={() => setLeftPick("thread")}>
+                {shopify}
+              </CaseyShopifyPanel>
+            ) : (
+              <CaseyThreadPanel embedded conversationId={conversationId} channelType={channelType} onClose={() => undefined} />
+            )}
+          </div>
+        </div>
+
+        <div key={conversationId} className="relative min-h-0 overflow-y-auto rounded-2xl bg-white/[0.05] text-white shadow-2xl ring-1 ring-white/10 backdrop-blur-md" style={{ animation: "casey-pop 0.5s cubic-bezier(.2,.9,.25,1.1) both" }}>
         {/* options, or the reply being written */}
         {writing ? (
-          <div className="relative border-t bg-zinc-50/70 px-6 py-5">
+          <div className="relative px-6 py-5">
             <CaseyReply
               conversationId={conversationId}
               label={writing.label}
@@ -652,8 +653,8 @@ export function CaseyModePopup({
             />
           </div>
         ) : (
-        <div className="relative space-y-3 border-t bg-zinc-50/70 px-6 py-5">
-          <h3 className="text-[13px] font-semibold text-zinc-900">Как да отговорим?</h3>
+        <div className="relative space-y-3 px-6 py-5">
+          <h3 className="text-[13px] font-semibold text-white">Как да отговорим?</h3>
           <div className="grid gap-2.5 md:grid-cols-3">
             {data
               ? data.options.map((o, i) => (
@@ -662,8 +663,8 @@ export function CaseyModePopup({
                     type="button"
                     onClick={() => choose(o.instructions, o.title, false, o.action)}
                     className={cn(
-                      "group relative flex flex-col gap-1.5 rounded-2xl bg-white p-3.5 text-left ring-1 transition hover:-translate-y-0.5 hover:shadow-lg",
-                      o.recommended ? "ring-2 ring-violet-500" : "ring-zinc-200 hover:ring-zinc-300",
+                      "group relative flex flex-col gap-1.5 rounded-2xl bg-white/[0.06] p-3.5 text-left ring-1 transition hover:-translate-y-0.5 hover:bg-white/[0.1] hover:shadow-lg",
+                      o.recommended ? "bg-violet-500/[0.16] outline-2 outline-violet-400/90" : "ring-white/10 hover:ring-white/25",
                     )}
                     style={{
                       animation: `card-in 0.4s cubic-bezier(.2,.8,.2,1) ${0.15 + i * 0.08}s both${o.recommended ? ", rec-glow 2.2s ease-in-out 0.8s infinite" : ""}`,
@@ -675,11 +676,11 @@ export function CaseyModePopup({
                       </span>
                     )}
                     <div className="flex items-start gap-2">
-                      <span className="mt-px text-[12px] font-semibold text-zinc-400 tabular-nums">{i + 1}</span>
-                      <span className="text-[13.5px] leading-snug font-semibold text-zinc-900">{o.title}</span>
+                      <span className="mt-px text-[12px] font-semibold text-white/40 tabular-nums">{i + 1}</span>
+                      <span className="text-[13.5px] leading-snug font-semibold text-white">{o.title}</span>
                     </div>
-                    <div className="line-clamp-3 pl-[1.1rem] text-[12px] leading-snug text-zinc-500">{o.detail}</div>
-                    <span className="mt-auto inline-flex items-center gap-1 pt-1 pl-[1.1rem] text-[11.5px] font-medium text-violet-700 opacity-0 transition group-hover:opacity-100">
+                    <div className="line-clamp-3 pl-[1.1rem] text-[12px] leading-snug text-white/60">{o.detail}</div>
+                    <span className="mt-auto inline-flex items-center gap-1 pt-1 pl-[1.1rem] text-[11.5px] font-medium text-violet-300 opacity-0 transition group-hover:opacity-100">
                       {o.action === "close" ? (
                         <>
                           <Check className="size-3" /> Затвори кейса
@@ -694,7 +695,7 @@ export function CaseyModePopup({
                     </span>
                   </button>
                 ))
-              : [0, 1, 2].map((i) => <div key={i} className="h-28 animate-pulse rounded-2xl bg-white ring-1 ring-zinc-200" />)}
+              : [0, 1, 2].map((i) => <div key={i} className="h-28 animate-pulse rounded-2xl bg-white/[0.06] ring-1 ring-white/10" />)}
           </div>
 
           <form
@@ -702,7 +703,7 @@ export function CaseyModePopup({
               e.preventDefault();
               if (custom.trim()) choose(custom.trim(), custom.trim(), true);
             }}
-            className="flex items-end gap-2 rounded-2xl bg-white p-2 ring-1 ring-zinc-200 focus-within:ring-2 focus-within:ring-violet-300"
+            className="flex items-end gap-2 rounded-2xl bg-white/[0.06] p-2 ring-1 ring-white/10 focus-within:ring-2 focus-within:ring-violet-400/60"
           >
             <textarea
               ref={inputRef}
@@ -716,12 +717,12 @@ export function CaseyModePopup({
               }}
               rows={1}
               placeholder="Или напиши какво трябва да стане… (4)"
-              className="max-h-28 min-h-8 flex-1 resize-none bg-transparent px-2 py-1.5 text-[13px] outline-none placeholder:text-zinc-400 [field-sizing:content]"
+              className="max-h-28 min-h-8 flex-1 resize-none bg-transparent px-2 py-1.5 text-[13px] text-white outline-none placeholder:text-white/40 [field-sizing:content]"
             />
             <button
               type="submit"
               disabled={!custom.trim()}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-zinc-900 px-3 py-2 text-[12.5px] font-medium text-white transition hover:bg-violet-600 disabled:opacity-40"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-2 text-[12.5px] font-medium text-white transition hover:bg-violet-500 disabled:opacity-40"
             >
               <Wand2 className="size-3.5" /> Напиши
             </button>
@@ -732,7 +733,7 @@ export function CaseyModePopup({
               <button
                 type="button"
                 onClick={onCloseCase}
-                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium text-zinc-600 transition hover:bg-emerald-50 hover:text-emerald-800"
+                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium text-white/70 transition hover:bg-emerald-400/15 hover:text-emerald-200"
                 title="Затваря кейса в Gorgias, без да пише на клиента"
               >
                 <Check className="size-3.5" /> Затвори без отговор
@@ -741,25 +742,27 @@ export function CaseyModePopup({
           </div>
         </div>
         )}
-      </div>
-      <p className="absolute inset-x-0 top-full mt-2.5 text-center text-[11px] text-white/70" style={{ animation: "casey-fade 0.4s ease-out 0.3s both" }}>
-        {writing ? "⌘↵ изпрати и затвори · Esc обратно към вариантите" : "1–4 избор · ← → друг кейс · Esc изход · Кейси се учи от изборите ти"}
-      </p>
-      </div>
-      {thread.open && (
-        // The slot grows from nothing, so the popup glides aside instead of jumping.
-        <div
-          className="pointer-events-auto relative shrink-0 self-stretch"
-          style={{ animation: `${thread.closing ? "thread-slot-out 0.3s cubic-bezier(.4,0,.2,1)" : "thread-slot-in 0.32s cubic-bezier(.22,1,.36,1)"} both` }}
-        >
-          <div className="absolute inset-y-0 left-0 pl-4">
-            <CaseyThreadPanel conversationId={conversationId} closing={thread.closing} onClose={thread.toggle} />
-          </div>
         </div>
-      )}
-      <div className="pointer-events-auto ml-4 flex shrink-0 items-center">
-        <NavArrow inline side="right" disabled={!nextId} onClick={() => nextId && onNavigate(nextId)} />
       </div>
+
+      {/* Bottom bar: back, where we are, skip */}
+      <div className="relative mx-6 mb-4 flex shrink-0 items-center gap-3 rounded-2xl bg-white/[0.06] px-4 py-2.5 text-[13px] ring-1 ring-white/10">
+        <button type="button" disabled={!prevId} onClick={() => prevId && onNavigate(prevId)} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-white/80 hover:bg-white/10 disabled:opacity-30">
+          <ChevronLeft className="size-4" /> Назад <kbd className="rounded bg-white/10 px-1 text-[10.5px]">←</kbd>
+        </button>
+        <span className="mx-auto text-center text-white/70">
+          {run ? (
+            <>
+              Кейс <b className="text-white tabular-nums">{run.index + 1}</b> от {run.total} · готови {run.done}
+            </>
+          ) : null}
+          <span className="ml-3 hidden text-[11.5px] text-white/45 md:inline">
+            {writing ? "⌘↵ изпрати · Esc обратно към вариантите" : "1–4 избор · Esc изход · Кейси се учи от изборите ти"}
+          </span>
+        </span>
+        <button type="button" disabled={!nextId} onClick={() => nextId && onNavigate(nextId)} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-white/80 hover:bg-white/10 disabled:opacity-30">
+          Пропусни <ChevronRight className="size-4" /> <kbd className="rounded bg-white/10 px-1 text-[10.5px]">→</kbd>
+        </button>
       </div>
     </div>
   );
@@ -786,42 +789,20 @@ export function NavArrow({ side, disabled, onClick, inline = false }: { side: "l
 
 /* ───────────── Switch + host ───────────── */
 
-/** The on/off switch for Кейси mode, in Кейси's card. */
-export function CaseyModeToggle({ onTurnedOn }: { onTurnedOn?: () => void }) {
-  const on = useCaseyMode();
+/** "Повикай Кейси", in Кейси's card: her dark screen, for this case only. Runs over many cases start from the home page. */
+export function CallCaseyButton({ conversationId, onCalled }: { conversationId: string; onCalled?: () => void }) {
   return (
     <button
       type="button"
       onClick={() => {
-        setCaseyMode(!on);
-        if (!on) onTurnedOn?.();
+        callCasey(conversationId);
+        onCalled?.();
       }}
-      aria-pressed={on}
-      title={on ? "Кейси мод е включен: изскачам при всеки кейс. Цъкни за изключване." : "Включи Кейси мод: изскачам при всеки кейс с резюме и 3 опции за отговор"}
-      className={cn(
-        "group relative inline-flex h-6 shrink-0 items-center gap-1 overflow-hidden rounded-full pr-[3px] pl-2 text-[11px] font-semibold transition-all duration-300",
-        on
-          ? "bg-gradient-to-r from-violet-600 via-fuchsia-500 to-indigo-600 bg-[length:200%_100%] text-white shadow-sm shadow-violet-500/40 hover:shadow-md"
-          : "bg-white text-violet-700 ring-1 ring-violet-200 hover:ring-violet-400 hover:shadow-sm hover:shadow-violet-200",
-      )}
-      style={on ? { animation: "casey-flow 4s linear infinite" } : undefined}
+      title="Кейси отваря този кейс на цял екран: резюме и 3 опции за отговор"
+      className="group inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-violet-600 to-indigo-600 px-2.5 text-[11px] font-semibold text-white shadow-sm shadow-violet-500/30 transition hover:shadow-md hover:shadow-violet-500/40"
     >
-      {on && (
-        <span
-          className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 skew-x-[-20deg] bg-gradient-to-r from-transparent via-white/40 to-transparent"
-          style={{ animation: "casey-shine 2.8s ease-in-out infinite" }}
-        />
-      )}
-      <Sparkles className={cn("size-3 transition-transform duration-500", on ? "rotate-0" : "group-hover:rotate-12")} style={on ? { animation: "scene-pulse 1.8s ease-in-out infinite" } : undefined} />
-      Кейси мод
-      <span className={cn("relative ml-0.5 h-3.5 w-6 rounded-full transition-colors duration-300", on ? "bg-white/30" : "bg-violet-100")}>
-        <span
-          className={cn(
-            "absolute top-0.5 size-2.5 rounded-full shadow transition-all duration-300",
-            on ? "left-3 bg-white" : "left-0.5 bg-violet-400",
-          )}
-        />
-      </span>
+      <Sparkles className="size-3 transition-transform duration-500 group-hover:rotate-12" />
+      Повикай Кейси
     </button>
   );
 }
@@ -835,40 +816,6 @@ export type RunInfo = {
   /** The plan step the case belongs to (plan runs only). */
   step?: { emoji: string; title: string; n: number; steps: number; index: number; total: number } | null;
 };
-
-function RunBar({ run }: { run: RunInfo }) {
-  const pct = Math.round((run.done / Math.max(1, run.total)) * 100);
-  return (
-    <div className="absolute inset-x-0 top-0 h-1.5 overflow-hidden rounded-t-[28px] bg-black/5" title={`${run.done} от ${run.total} готови`}>
-      <div
-        className="h-full rounded-r-full bg-gradient-to-r from-violet-500 via-fuchsia-500 to-amber-400 transition-[width] duration-700 ease-out"
-        style={{ width: `${Math.max(2, pct)}%` }}
-      />
-    </div>
-  );
-}
-
-function PanelButton({ on, tone, onClick, title, children }: { on: boolean; tone: "emerald" | "violet"; onClick: () => void; title: string; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={title}
-      aria-label={title}
-      aria-pressed={on}
-      className={cn(
-        "flex size-8 items-center justify-center rounded-full transition",
-        on
-          ? tone === "emerald"
-            ? "bg-emerald-600 text-white shadow-md shadow-emerald-500/30"
-            : "bg-violet-600 text-white shadow-md shadow-violet-500/30"
-          : "text-zinc-600 hover:bg-black/5",
-      )}
-    >
-      {children}
-    </button>
-  );
-}
 
 function RunCounter({ run }: { run: RunInfo }) {
   return (
@@ -919,7 +866,7 @@ export function snoozeChoices(nowMs: number) {
 function SnoozeRow({ nowMs, onSnooze }: { nowMs: number; onSnooze: (at: Date, label: string) => void }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="inline-flex items-center gap-1 text-[11.5px] text-zinc-500" title="Отложи кейса и ми напомни">
+      <span className="inline-flex items-center gap-1 text-[11.5px] text-white/55" title="Отложи кейса и ми напомни">
         <AlarmClock className="size-3.5" /> Отложи:
       </span>
       {snoozeChoices(nowMs).map((c) => (
@@ -927,7 +874,7 @@ function SnoozeRow({ nowMs, onSnooze }: { nowMs: number; onSnooze: (at: Date, la
           key={c.label}
           type="button"
           onClick={() => onSnooze(c.at, c.label)}
-          className="rounded-full px-2 py-1 text-[11.5px] font-medium text-zinc-600 transition hover:bg-amber-50 hover:text-amber-800"
+          className="rounded-full px-2 py-1 text-[11.5px] font-medium text-white/70 transition hover:bg-amber-400/15 hover:text-amber-200"
         >
           {c.label}
         </button>

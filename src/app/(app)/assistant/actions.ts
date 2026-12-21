@@ -88,6 +88,8 @@ export async function caseyChose(conversationId: string, chosen: string, custom:
 const QueueOpts = z.object({
   order: z.enum(["urgent", "stores", "oldest", "newest"]),
   since: z.iso.datetime().nullable(),
+  /** The end of a range picked by hand (exclusive). */
+  until: z.iso.datetime().nullable().optional(),
   storeOrder: z.array(z.string().max(40)).max(100),
   analyze: z.boolean(),
   /** Just one store ("none" for cases without one). */
@@ -100,7 +102,7 @@ export async function caseyRun(opts: z.input<typeof QueueOpts>) {
   if (!parsed.success) return { ok: false as const, error: "Невалидни настройки." };
   try {
     const { caseyQueue } = await import("@/lib/ai/assistant");
-    const r = await caseyQueue({ ...parsed.data, since: parsed.data.since ? new Date(parsed.data.since) : null });
+    const r = await caseyQueue({ ...parsed.data, since: parsed.data.since ? new Date(parsed.data.since) : null, until: parsed.data.until ? new Date(parsed.data.until) : null });
     return { ok: true as const, ...r };
   } catch (e) {
     return errorOf(e);

@@ -1,10 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { eq, max } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { shopifyShops } from "@/db/schema";
+import { shopifyShops, stores } from "@/db/schema";
 import { encrypt } from "@/lib/crypto";
 import { normalizeShopDomain, probeShop, shopifyQuery, type ShopCredentials } from "@/lib/shopify/client";
 import { getShop } from "@/lib/shopify/shops";
@@ -16,7 +16,18 @@ const refresh = () => {
   revalidatePath("/inbox");
 };
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : "Shopify не отговори.");
-const storeId = z.uuid().nullable();
+const storeId = z.union([z.uuid(), z.literal("new")]).nullable();
+
+/** "new" = a store made only in the app (no Gorgias), named after the shop, so profiles and Мапи can use it. */
+async function storeFor(sid: string | null, name: string): Promise<string | null> {
+  if (sid !== "new") return sid;
+  const [{ last }] = await db.select({ last: max(stores.position) }).from(stores);
+  const [row] = await db
+    .insert(stores)
+    .values({ name: name.slice(0, 60), nameManual: true, accountId: null, color: "#0d9488", position: (last ?? -1) + 1 })
+    .returning({ id: stores.id });
+  return row.id;
+}
 
 type CredInput = { authType: "token" | "client"; accessToken?: string; clientId?: string; clientSecret?: string };
 
@@ -55,10 +66,11 @@ export async function addShopifyShop(input: { domain: string; name?: string; sto
   if (dupe) return { ok: false, error: `${shopDomain} вече е добавен.` };
   try {
     const info = await probeShop(c);
+    const name = (input.name ?? "").trim() || info.name;
     await db.insert(shopifyShops).values({
-      name: (input.name ?? "").trim() || info.name,
+      name,
       shopDomain,
-      storeId: sid,
+      storeId: await storeFor(sid, name),
       currency: info.currencyCode,
       primaryDomain: info.primaryDomain?.host ?? null,
       ...secretColumns(c, info.token),
@@ -90,7 +102,7 @@ export async function editShopifyShop(id: string, input: { name: string; storeId
   }
   await db
     .update(shopifyShops)
-    .set({ name: input.name.trim() || shop.name, storeId: sid, ...secrets, ...(newCreds ? { lastError: null } : {}) })
+    .set({ name: input.name.trim() || shop.name, storeId: await storeFor(sid, input.name.trim() || shop.name), ...secrets, ...(newCreds ? { lastError: null } : {}) })
     .where(eq(shopifyShops.id, id));
   refresh();
   return { ok: true };

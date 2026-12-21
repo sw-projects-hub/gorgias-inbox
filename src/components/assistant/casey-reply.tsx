@@ -133,12 +133,12 @@ export function CaseyReply({
   if (stage === "sending" || stage === "sent") {
     return (
       <div className="relative flex h-56 flex-col items-center justify-center gap-2 overflow-hidden" style={{ animation: "card-in 0.3s ease-out both" }}>
-        <Send className="size-10 text-violet-600" style={{ animation: "reply-fly 0.9s cubic-bezier(.5,0,.75,0) both" }} />
-        <div className="text-[15px] font-semibold text-zinc-900" style={{ animation: "casey-fade 0.3s ease-out 0.35s both" }}>
-          <Check className="mr-1 inline size-4 text-emerald-600" />
+        <Send className="size-10 text-violet-300" style={{ animation: "reply-fly 0.9s cubic-bezier(.5,0,.75,0) both" }} />
+        <div className="text-[15px] font-semibold text-white" style={{ animation: "casey-fade 0.3s ease-out 0.35s both" }}>
+          <Check className="mr-1 inline size-4 text-emerald-300" />
           Изпраща се до {to}
         </div>
-        <div className="text-[12px] text-zinc-500" style={{ animation: "casey-fade 0.3s ease-out 0.5s both" }}>
+        <div className="text-[12px] text-white/60" style={{ animation: "casey-fade 0.3s ease-out 0.5s both" }}>
           Можеш да го върнеш от бутона долу вляво. Следващият кейс идва…
         </div>
       </div>
@@ -148,18 +148,18 @@ export function CaseyReply({
   return (
     <div className="space-y-3" style={{ animation: "card-in 0.35s cubic-bezier(.2,.8,.2,1) both" }}>
       <div className="flex items-center gap-2">
-        <button type="button" onClick={onBack} className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium text-zinc-500 hover:bg-black/5 hover:text-zinc-800">
+        <button type="button" onClick={onBack} className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[12px] font-medium text-white/60 hover:bg-white/10 hover:text-white">
           <ArrowLeft className="size-3.5" /> Вариантите
         </button>
-        <h3 className="min-w-0 truncate text-[13px] font-semibold text-zinc-900">
-          <PenLine className="mr-1 inline size-3.5 text-violet-600" />
+        <h3 className="min-w-0 truncate text-[13px] font-semibold text-white">
+          <PenLine className="mr-1 inline size-3.5 text-violet-300" />
           {label}
         </h3>
-        <span className="ml-auto shrink-0 truncate text-[11.5px] text-zinc-400">до {to}</span>
+        <span className="ml-auto shrink-0 truncate text-[11.5px] text-white/45">до {to}</span>
       </div>
 
       {error ? (
-        <div className="space-y-2 rounded-2xl bg-red-50 p-3 text-[13px] text-red-800 ring-1 ring-red-200">
+        <div className="space-y-2 rounded-2xl bg-red-500/15 p-3 text-[13px] text-red-200 ring-1 ring-red-400/30">
           <p>Не успях да напиша отговора: {error}</p>
           <button
             type="button"
@@ -167,14 +167,14 @@ export function CaseyReply({
               setError(null);
               setAttempt((a) => a + 1);
             }}
-            className="text-[12.5px] font-semibold text-red-700 hover:underline"
+            className="text-[12.5px] font-semibold text-red-300 hover:underline"
           >
             Опитай пак
           </button>
         </div>
       ) : stage === "writing" ? (
-        <div className="space-y-2.5 rounded-2xl bg-white p-4 ring-1 ring-violet-200">
-          <div className="flex items-center gap-2 text-[13px] font-medium text-violet-700">
+        <div className="space-y-2.5 rounded-2xl bg-white/[0.06] p-4 ring-1 ring-violet-400/30">
+          <div className="flex items-center gap-2 text-[13px] font-medium text-violet-300">
             <span className="flex gap-1">
               {[0, 1, 2].map((i) => (
                 <span key={i} className="size-1.5 rounded-full bg-violet-500" style={{ animation: `reply-dot 1s ease-in-out ${i * 0.15}s infinite` }} />
@@ -185,15 +185,15 @@ export function CaseyReply({
           {[95, 100, 88, 60].map((w, i) => (
             <div
               key={i}
-              className="h-3 rounded-full bg-[linear-gradient(90deg,#f4f4f5_25%,#ede9fe_50%,#f4f4f5_75%)] bg-[length:200%_100%]"
+              className="h-3 rounded-full bg-[linear-gradient(90deg,rgba(255,255,255,.06)_25%,rgba(167,139,250,.28)_50%,rgba(255,255,255,.06)_75%)] bg-[length:200%_100%]"
               style={{ width: `${w}%`, animation: "shimmer 1.4s linear infinite" }}
             />
           ))}
         </div>
       ) : (
         <div className={cn("grid gap-2.5", target && "md:grid-cols-2")}>
-          <label className="block rounded-2xl bg-white p-3 ring-1 ring-zinc-200 focus-within:ring-2 focus-within:ring-violet-300" style={{ animation: "card-in 0.35s ease-out both" }}>
-            <span className="mb-1 flex items-center gap-1 text-[11px] font-semibold tracking-wide text-zinc-400 uppercase">
+          <label className="block rounded-2xl bg-white/[0.06] p-3 ring-1 ring-white/10 focus-within:ring-2 focus-within:ring-violet-400/60" style={{ animation: "card-in 0.35s ease-out both" }}>
+            <span className="mb-1 flex items-center gap-1 text-[11px] font-semibold tracking-wide text-white/45 uppercase">
               🇧🇬 На български{target ? " · за теб" : ""}
             </span>
             <textarea
@@ -201,15 +201,15 @@ export function CaseyReply({
               value={bg}
               onChange={(e) => setBg(e.target.value)}
               onKeyDown={onKey}
-              className="max-h-72 w-full resize-none bg-transparent text-[13.5px] leading-relaxed text-zinc-900 outline-none"
+              className="max-h-72 w-full resize-none bg-transparent text-[13.5px] leading-relaxed text-white outline-none"
             />
           </label>
           {target && (
             <label
-              className={cn("block rounded-2xl p-3 ring-1 focus-within:ring-2 focus-within:ring-violet-300", stale ? "bg-amber-50/60 ring-amber-200" : "bg-violet-50/60 ring-violet-200")}
+              className={cn("block rounded-2xl p-3 ring-1 focus-within:ring-2 focus-within:ring-violet-400/60", stale ? "bg-amber-400/10 ring-amber-400/30" : "bg-violet-500/10 ring-violet-400/30")}
               style={{ animation: "card-in 0.35s ease-out 0.08s both" }}
             >
-              <span className="mb-1 flex items-center gap-1 text-[11px] font-semibold tracking-wide text-violet-600 uppercase">
+              <span className="mb-1 flex items-center gap-1 text-[11px] font-semibold tracking-wide text-violet-300 uppercase">
                 <Languages className="size-3" /> На {langName(target)} · това получава клиентът
               </span>
               {tr ? (
@@ -218,21 +218,21 @@ export function CaseyReply({
                   value={tr.text}
                   onChange={(e) => setTr({ text: e.target.value, from: tr.from })}
                   onKeyDown={onKey}
-                  className="max-h-72 w-full resize-none bg-transparent text-[13.5px] leading-relaxed text-zinc-900 outline-none"
+                  className="max-h-72 w-full resize-none bg-transparent text-[13.5px] leading-relaxed text-white outline-none"
                 />
               ) : (
                 <div className="space-y-2 py-1">
                   {[90, 100, 70].map((w, i) => (
                     <div
                       key={i}
-                      className="h-3 rounded-full bg-[linear-gradient(90deg,#f4f4f5_25%,#ede9fe_50%,#f4f4f5_75%)] bg-[length:200%_100%]"
+                      className="h-3 rounded-full bg-[linear-gradient(90deg,rgba(255,255,255,.06)_25%,rgba(167,139,250,.28)_50%,rgba(255,255,255,.06)_75%)] bg-[length:200%_100%]"
                       style={{ width: `${w}%`, animation: "shimmer 1.4s linear infinite" }}
                     />
                   ))}
                 </div>
               )}
               {stale && (
-                <button type="button" onClick={() => void translate(bg)} disabled={translating} className="mt-1.5 text-[11.5px] font-semibold text-amber-800 hover:underline">
+                <button type="button" onClick={() => void translate(bg)} disabled={translating} className="mt-1.5 text-[11.5px] font-semibold text-amber-200 hover:underline">
                   {translating ? "Превеждам…" : "Промени българския текст · обнови превода"}
                 </button>
               )}
@@ -250,7 +250,7 @@ export function CaseyReply({
               setStage("writing");
               setAttempt((a) => a + 1);
             }}
-            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium text-zinc-600 hover:bg-black/5"
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium text-white/70 hover:bg-white/10"
             title="Кейси пише нов вариант по същия избор"
           >
             <RefreshCw className="size-3.5" /> Друг вариант
@@ -258,7 +258,7 @@ export function CaseyReply({
           <button
             type="button"
             onClick={() => onOpenInComposer(target && tr && !stale ? tr.text : bg)}
-            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium text-zinc-600 hover:bg-black/5"
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium text-white/70 hover:bg-white/10"
             title="Продължи в обикновения редактор (бележка, файлове…)"
           >
             <PenLine className="size-3.5" /> В пълния редактор
@@ -268,7 +268,7 @@ export function CaseyReply({
               type="button"
               onClick={() => void send(false)}
               disabled={translating || !bg.trim()}
-              className="rounded-xl px-3 py-2 text-[12.5px] font-medium text-zinc-700 ring-1 ring-zinc-200 hover:bg-zinc-50 disabled:opacity-50"
+              className="rounded-xl px-3 py-2 text-[12.5px] font-medium text-white/80 ring-1 ring-white/15 hover:bg-white/10 disabled:opacity-50"
             >
               Само изпрати
             </button>

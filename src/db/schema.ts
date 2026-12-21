@@ -120,8 +120,6 @@ export const stores = pgTable(
     accountId: uuid("account_id").references(() => gorgiasAccounts.id, { onDelete: "cascade" }),
     /** The Gorgias view section this store mirrors; null for stores made in the app. */
     gorgiasSectionId: bigint("gorgias_section_id", { mode: "number" }),
-    /** The profile this store belongs to; null = only under "Всички профили". */
-    profileId: uuid("profile_id").references(() => profiles.id, { onDelete: "set null" }),
     name: text("name").notNull(),
     /** Renamed in the app: sync no longer copies the Gorgias section name. */
     nameManual: boolean("name_manual").notNull().default(false),
@@ -130,6 +128,20 @@ export const stores = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique("stores_account_section_uq").on(t.accountId, t.gorgiasSectionId)],
+);
+
+/** Which stores a profile shows. A store can be in several profiles; in none = only under "Всички профили". */
+export const profileStores = pgTable(
+  "profile_stores",
+  {
+    profileId: uuid("profile_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    storeId: uuid("store_id")
+      .notNull()
+      .references(() => stores.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.profileId, t.storeId] })],
 );
 
 export const channels = pgTable("channels", {
@@ -600,6 +612,46 @@ export const returnPhotos = pgTable(
 
 /** A shipment's tracking history as read from the tracking page, kept a while so it isn't read again for every question. */
 export type TrackingEvent = { at: string; status: string; details: string | null };
+/**
+ * Every parcel of the last 3 months, for the delivery statistics: where it ended up. Filled by the
+ * shipment scan from Shopify orders and their tracking; parcels that reached their end aren't read again.
+ */
+export type ShipmentOutcome = "taken" | "not_taken" | "travelling" | "lost";
+export type NotTakenReason = "refused" | "not_collected" | "absent" | "address" | "other";
+export const shipments = pgTable(
+  "shipments",
+  {
+    trackingNumber: text("tracking_number").primaryKey(),
+    storeId: uuid("store_id").references(() => stores.id, { onDelete: "cascade" }),
+    shopName: text("shop_name").notNull(),
+    orderId: text("order_id").notNull(),
+    orderName: text("order_name").notNull(),
+    orderedAt: timestamp("ordered_at", { withTimezone: true }).notNull(),
+    country: text("country"),
+    courier: text("courier"),
+    outcome: text("outcome").$type<ShipmentOutcome>().notNull(),
+    /** The tracking state behind it (delivered, at_pickup_point, returning…), or "shopify_delivered". */
+    state: text("state").notNull(),
+    /** Who decided: the tracking rules, Claude (for unclear histories) or Shopify's own "Delivered". */
+    decidedBy: text("decided_by").notNull().default("rules"),
+    note: text("note"),
+    lastEventAt: text("last_event_at"),
+    /** The order's total in the store's currency, and whether it was cash on delivery. */
+    amount: numeric("amount"),
+    currency: text("currency"),
+    cod: boolean("cod"),
+    /** Why it wasn't taken (refused, not_collected, absent, address, other), read from the tracking. */
+    reason: text("reason").$type<NotTakenReason>(),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    /** Days it waited at an office / locker before it was taken or sent back. */
+    pickupDays: integer("pickup_days"),
+    /** Reached its end (delivered, or back with us): not read again. */
+    final: boolean("final").notNull().default(false),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("shipments_ordered_idx").on(t.orderedAt), index("shipments_store_idx").on(t.storeId)],
+);
+
 export type TrackingData = { courier: string | null; carrierUrl: string | null; events: TrackingEvent[] };
 export const trackingCache = pgTable("tracking_cache", {
   number: text("number").primaryKey(),
