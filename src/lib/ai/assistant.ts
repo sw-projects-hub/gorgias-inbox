@@ -317,7 +317,7 @@ async function analyzeList(cases: AnyCase[], extra?: Map<string, string>, images
       );
       // Images only for cases whose images aren't described yet.
       const sent = batch.map((c) => (notes.has(c.id) ? [] : (images?.get(c.id) ?? [])));
-      const res = await ai.client.messages.parse({
+      const res = await ai.fastClient.messages.parse({
         model: ai.fastModel,
         max_tokens: 8000,
         output_config: { effort: "low", format: zodOutputFormat(Analysis) },
@@ -521,7 +521,7 @@ export async function assistantBriefing(agentName: string | null) {
     }),
   ].join("\n");
 
-  const res = await ai.client.messages.create({
+  const res = await ai.fastClient.messages.create({
     model: ai.fastModel,
     max_tokens: 2000,
     output_config: { effort: "low" },

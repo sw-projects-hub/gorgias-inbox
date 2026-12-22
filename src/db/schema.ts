@@ -478,10 +478,36 @@ export type Priority = (typeof priority.enumValues)[number];
 /**
  * The Claude API connection (one row). The key is entered in Settings → Integrations, never in .env.
  */
-export const aiSettings = pgTable("ai_settings", {
+/**
+ * AI accounts (an API key each, e.g. two Claude Console organisations). Each role in ai_settings uses one;
+ * when its account fails for good (no credit, revoked key) the call goes to the next working one.
+ */
+export const aiAccounts = pgTable("ai_accounts", {
   id: uuid("id").primaryKey().defaultRandom(),
+  /** Only "anthropic" so far (Claude Console keys). */
+  provider: text("provider").notNull().default("anthropic"),
+  label: text("label").notNull(),
   /** AES-GCM encrypted with APP_SECRET; never leaves the server. */
   apiKeyEnc: text("api_key_enc").notNull(),
+  /** Switched off by the team: kept, but never called. */
+  disabled: boolean("disabled").notNull().default(false),
+  lastError: text("last_error"),
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  position: integer("position").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export type AiAccount = typeof aiAccounts.$inferSelect;
+
+export const aiSettings = pgTable("ai_settings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  /** Before ai_accounts: the one key. Moved to ai_accounts by migration 0032; no longer read. */
+  apiKeyEnc: text("api_key_enc"),
+  /** The account for each role (null = the first working account). */
+  mainAccountId: uuid("main_account_id").references(() => aiAccounts.id, { onDelete: "set null" }),
+  fastAccountId: uuid("fast_account_id").references(() => aiAccounts.id, { onDelete: "set null" }),
+  /** When a role's account fails for good, use the next working account instead of stopping. */
+  fallback: boolean("fallback").notNull().default(true),
   model: text("model").notNull().default("claude-opus-5-5"),
   /** The cheaper model for routine work: analysis, reading translations, the dashboard greeting. */
   fastModel: text("fast_model").notNull().default("claude-haiku-5-5"),
@@ -514,6 +540,8 @@ export const aiUsage = pgTable(
     cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
     cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
     costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull().default("0"),
+    /** The AI account that answered (null before accounts, or when unknown). */
+    accountId: uuid("account_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("ai_usage_created_idx").on(t.createdAt)],

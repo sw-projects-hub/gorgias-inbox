@@ -72,7 +72,7 @@ export async function translateConversation(conversationId: string) {
     let translated = 0;
     for (let i = 0; i < ask.length; i += BATCH) {
       const chunk = ask.slice(i, i + BATCH);
-      const res = await ai.client.messages.parse({
+      const res = await ai.fastClient.messages.parse({
         model: ai.fastModel,
         max_tokens: 16000,
         output_config: { effort: "low", format: zodOutputFormat(Result) },

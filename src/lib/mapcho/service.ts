@@ -345,7 +345,7 @@ export async function judge(items: ToCheck[], test: boolean, settings: MapchoSet
         },
       ];
       const ask = () =>
-        ai.client.messages.parse({
+        ai.fastClient.messages.parse({
           model: research ? DEEP_MODEL : ai.fastModel,
           // Adaptive thinking (and, with research, search results) count here too: a cut-off answer fails the whole batch.
           max_tokens: research ? 20000 : 16000, // above ~21k the SDK wants streaming

@@ -480,7 +480,7 @@ async function scan() {
     >();
     if (ai) {
       try {
-        const res = await ai.client.messages.parse({
+        const res = await ai.fastClient.messages.parse({
           model: ai.fastModel,
           max_tokens: 4000,
           output_config: { effort: "low", format: zodOutputFormat(Verdict) },
