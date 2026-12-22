@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { Command, MousePointerClick } from "lucide-react";
 import { getCurrentAgent } from "@/lib/current-agent";
-import { getAiSettings } from "@/lib/ai/client";
+import { aiConnected } from "@/lib/ai/client";
 import { getProfileScope } from "@/lib/profiles";
 import { COLLAPSED_COOKIE, OPEN_SECTIONS_COOKIE, parseFilters, VIEW_LABELS } from "@/lib/inbox/filters";
 import { getConversation, getSidebarData, listConversations } from "@/lib/inbox/queries";
@@ -54,9 +54,9 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   const [items, sidebar, ai] = await Promise.all([
     listConversations(filters, me?.id ?? null, scope?.channelIds ?? null),
     getSidebarData(me?.id ?? null, scope),
-    getAiSettings(),
+    aiConnected(),
   ]);
-  const aiEnabled = !!ai;
+  const aiEnabled = ai;
 
   let title = VIEW_LABELS[filters.view];
   if (filters.channel?.startsWith("type:")) title = CHANNEL_META[filters.channel.slice(5) as ChannelType]?.label ?? title;

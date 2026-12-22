@@ -1,4 +1,4 @@
-import { getAiSettings } from "@/lib/ai/client";
+import { aiConnected } from "@/lib/ai/client";
 import { getQueue, getStats } from "@/lib/ai/assistant";
 import { getProfileScope } from "@/lib/profiles";
 import { getCurrentAgent } from "@/lib/current-agent";
@@ -14,7 +14,7 @@ export default async function AssistantPage() {
   const [queue, stats, ai, me, notices, scan, domain] = await Promise.all([
     getQueue(scope),
     getStats(scope),
-    getAiSettings(),
+    aiConnected(),
     getCurrentAgent(),
     listNotices(test, scope?.storeIds),
     lastScan(test),

@@ -7,7 +7,9 @@ import { Brain, Coins, Loader2, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { UsageSummary } from "@/lib/ai/usage";
 import type { AiModelOption } from "./claude-ai";
-import { saveAiSettings, setFastModel } from "./ai-actions";
+import { setAiFallback, setAiRole } from "./ai-actions";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 
 const FEATURES: Record<string, string> = {
   analysis: "Анализ на кейсовете",
@@ -23,16 +25,32 @@ const FEATURES: Record<string, string> = {
 
 const usd = (n: number) => (n === 0 ? "$0" : n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`);
 
-/** What Claude costs, by feature, and the model for routine work. */
-export function AiCosts({ usage, mainModel, fastModel, models }: { usage: UsageSummary; mainModel: string; fastModel: string; models: AiModelOption[] }) {
+type RoleState = { accountId: string | null; model: string };
+
+/** What Claude costs, by feature, and which account and model each role uses. */
+export function AiCosts({
+  usage,
+  main,
+  fast,
+  fallback,
+  accounts,
+  models,
+}: {
+  usage: UsageSummary;
+  main: RoleState;
+  fast: RoleState;
+  fallback: boolean;
+  accounts: { id: string; label: string; disabled: boolean }[];
+  models: AiModelOption[];
+}) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [busy, setBusy] = useState<string | null>(null);
-  const pick = (role: "main" | "fast", id: string) =>
+  const on = accounts.filter((a) => !a.disabled);
+  const save = (role: "main" | "fast", next: RoleState) =>
     start(async () => {
-      setBusy(`${role}:${id}`);
-      // An empty key keeps the saved one.
-      const r = role === "main" ? await saveAiSettings({ apiKey: "", model: id }) : await setFastModel(id);
+      setBusy(role);
+      const r = await setAiRole({ role, ...next });
       setBusy(null);
       if (!r.ok) return void toast.error(r.error);
       toast.success(`${role === "main" ? "Отговори и решения" : "Прости задачи"}: ${r.name}`);
@@ -47,56 +65,80 @@ export function AiCosts({ usage, mainModel, fastModel, models }: { usage: UsageS
       icon: Brain,
       title: "Пише отговорите и взима решенията",
       jobs: "AI чернова, трите опции на Кейси, чатът с Кейси, преводът на твоя отговор към клиента",
-      value: mainModel,
+      value: main,
     },
     {
       role: "fast" as const,
       icon: Zap,
       title: "Прави простите неща",
-      jobs: "Анализ на кейсовете (резюме, настроение, спешност, спам), превод на съобщенията на клиента, поздравът на Кейси",
-      value: fastModel,
+      jobs: "Анализ на кейсовете (резюме, настроение, спешност, спам), превод на съобщенията на клиента, поздравът на Кейси, Мапи, пратки",
+      value: fast,
     },
   ];
 
   return (
     <section className="mb-10 space-y-4">
       <div className="rounded-xl border bg-background p-4 shadow-xs">
-        <div className="text-[12.5px] font-semibold">Кой модел какво прави</div>
-        <p className="mb-3 text-[11.5px] text-muted-foreground">Двата работят едновременно, всеки за своите задачи. Избери модел за всяка роля.</p>
+        <div className="text-[12.5px] font-semibold">Кой акаунт и модел какво прави</div>
+        <p className="mb-3 text-[11.5px] text-muted-foreground">Двете роли работят едновременно, всяка за своите задачи. Избери акаунт и модел за всяка.</p>
         <div className="divide-y">
-          {roles.map((r) => (
-            <div key={r.role} className="grid gap-3 py-3 first:pt-0 last:pb-0 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
-              <div className="flex min-w-0 gap-2.5">
-                <r.icon className={cn("mt-0.5 size-4 shrink-0", r.role === "main" ? "text-indigo-600" : "text-amber-500")} />
-                <div className="min-w-0">
-                  <div className="text-[13px] font-medium">{r.title}</div>
-                  <div className="text-[11.5px] leading-snug text-muted-foreground">{r.jobs}</div>
+          {roles.map((r) => {
+            const accountId = on.some((a) => a.id === r.value.accountId) ? r.value.accountId! : (on[0]?.id ?? "");
+            const hint = models.find((m) => m.id === r.value.model)?.hint;
+            return (
+              <div key={r.role} className="grid gap-3 py-3 first:pt-0 last:pb-0 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
+                <div className="flex min-w-0 gap-2.5">
+                  <r.icon className={cn("mt-0.5 size-4 shrink-0", r.role === "main" ? "text-indigo-600" : "text-amber-500")} />
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-medium">{r.title}</div>
+                    <div className="text-[11.5px] leading-snug text-muted-foreground">{r.jobs}</div>
+                  </div>
+                </div>
+                <div className="space-y-1 md:w-[22rem]">
+                  <div className="flex gap-2">
+                    <Select value={accountId} disabled={pending || on.length < 2} onValueChange={(v) => save(r.role, { accountId: v, model: r.value.model })}>
+                      <SelectTrigger className="h-8 min-w-0 flex-1 text-[12.5px]" aria-label="Акаунт">
+                        <SelectValue placeholder="Акаунт" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {on.map((a) => (
+                          <SelectItem key={a.id} value={a.id}>
+                            {a.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Select value={r.value.model} disabled={pending} onValueChange={(v) => save(r.role, { accountId, model: v })}>
+                      <SelectTrigger className="h-8 w-36 text-[12.5px]" aria-label="Модел">
+                        {busy === r.role && <Loader2 className="size-3 animate-spin" />}
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {models.map((m) => (
+                          <SelectItem key={m.id} value={m.id}>
+                            {label(m.id)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {hint && <p className="text-[11px] leading-snug text-muted-foreground">{hint}</p>}
                 </div>
               </div>
-              <div className="flex gap-1 rounded-lg bg-muted p-1">
-                {models.map((m) => {
-                  const on = r.value === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      title={m.hint}
-                      disabled={pending}
-                      onClick={() => !on && pick(r.role, m.id)}
-                      className={cn(
-                        "flex items-center gap-1 rounded-md px-3 py-1.5 text-[12.5px] font-medium transition",
-                        on ? "bg-background text-foreground shadow-sm ring-1 ring-black/5" : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {busy === `${r.role}:${m.id}` && <Loader2 className="size-3 animate-spin" />}
-                      {label(m.id)}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
+        <label className="mt-3 flex items-start gap-2.5 border-t pt-3">
+          <Switch checked={fallback} disabled={pending} onCheckedChange={(v) => start(async () => (await setAiFallback(v), router.refresh()))} className="mt-0.5" />
+          <span className="min-w-0">
+            <span className="block text-[13px] font-medium">Резервен акаунт</span>
+            <span className="block text-[11.5px] leading-snug text-muted-foreground">
+              {on.length < 2
+                ? "Свържи втори акаунт: ако на първия му свърши кредитът или ключът спре, Кейси минава на втория, вместо да спре."
+                : "Ако акаунтът на ролята няма кредит или ключът му спре, заявката отива към следващия включен акаунт, вместо да спре."}
+            </span>
+          </span>
+        </label>
       </div>
 
       <div className="flex items-center gap-3">

@@ -225,6 +225,13 @@
       "when": 1797863143674,
       "tag": "0031_auth_kb_crm_catchup",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797952725301,
+      "tag": "0032_ai_accounts",
+      "breakpoints": true
     }
   ]
 }

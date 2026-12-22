@@ -6,12 +6,14 @@ import { conversations } from "@/db/schema";
 import { listAccountsPublic } from "@/lib/gorgias/accounts";
 import { listShopsPublic, listStoreOptions } from "@/lib/shopify/shops";
 import { AI_MODELS, getAiSettings } from "@/lib/ai/client";
+import { aiAccounts } from "@/db/schema";
+import { asc } from "drizzle-orm";
 import { usageSummary } from "@/lib/ai/usage";
 import { decrypt } from "@/lib/crypto";
 import { cn } from "@/lib/utils";
 import { GorgiasAccounts } from "./gorgias-accounts";
 import { ShopifyShops } from "./shopify-shops";
-import { ClaudeAi } from "./claude-ai";
+import { ClaudeAi, type AiAccountPublic } from "./claude-ai";
 import { AiCosts } from "./ai-costs";
 
 type Tab = "gorgias" | "shopify" | "claude";
@@ -36,11 +38,28 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
     listStoreOptions(),
     getAiSettings(),
   ]);
-  const usage = ai ? await usageSummary() : null;
-  // Only the last 4 characters of the key reach the browser.
-  const aiPublic = ai
-    ? { model: ai.model, fastModel: ai.fastModel, keyHint: `sk-ant-…${decrypt(ai.apiKeyEnc).slice(-4)}`, verifiedAt: ai.verifiedAt?.toISOString() ?? null, lastError: ai.lastError }
-    : null;
+  const aiRows = await db.select().from(aiAccounts).orderBy(asc(aiAccounts.position), asc(aiAccounts.createdAt));
+  const usage = aiRows.length ? await usageSummary() : null;
+  const enabled = aiRows.filter((a) => !a.disabled);
+  // A role whose account is gone or off uses the first account that is on (as getAi does).
+  const roleAccount = (id: string | null | undefined) => (enabled.find((a) => a.id === id) ?? enabled[0])?.id ?? null;
+  const mainAccount = roleAccount(ai?.mainAccountId);
+  const fastAccount = roleAccount(ai?.fastAccountId);
+  const mainModel = ai?.model ?? AI_MODELS[0].id;
+  const fastModel = ai?.fastModel ?? "claude-haiku-5-5";
+  // Only the last 4 characters of a key reach the browser.
+  const aiPublic: AiAccountPublic[] = aiRows.map((a) => ({
+    id: a.id,
+    label: a.label,
+    keyHint: `sk-ant-…${decrypt(a.apiKeyEnc).slice(-4)}`,
+    disabled: a.disabled,
+    lastError: a.lastError,
+    verifiedAt: a.verifiedAt?.toISOString() ?? null,
+    lastUsedAt: a.lastUsedAt?.toISOString() ?? null,
+    roles: [...(mainAccount === a.id ? (["main"] as const) : []), ...(fastAccount === a.id ? (["fast"] as const) : [])],
+    cost30: usage?.byAccount[a.id] ?? 0,
+  }));
+  const aiErrors = enabled.filter((a) => a.lastError).length;
   const counts = Object.fromEntries(perAccount.map((r) => [r.accountId!, { total: r.n, withMessages: r.withMessages }]));
   // Alphabetical, so a store is easy to find in a long list.
   const sortedShops = [...shops].sort((a, b) => a.name.localeCompare(b.name, "bg"));
@@ -69,8 +88,12 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       icon: Sparkles,
       tint: "bg-[#d97757]/15 text-[#c2410c]",
       name: "Claude AI",
-      status: aiPublic ? `${short(aiPublic.model)} + ${short(aiPublic.fastModel)}${usage ? ` · днес ${usd(usage.today)}` : ""}` : "Не е свързан",
-      error: !!aiPublic?.lastError || !aiPublic,
+      status: enabled.length
+        ? `${short(mainModel)} + ${short(fastModel)}${enabled.length > 1 ? ` · ${enabled.length} акаунта` : ""}${aiErrors ? ` · ${aiErrors} с грешка` : usage ? ` · днес ${usd(usage.today)}` : ""}`
+        : aiRows.length
+          ? "Всички акаунти са изключени"
+          : "Не е свързан",
+      error: aiErrors > 0 || !enabled.length,
     },
   ];
 
@@ -116,8 +139,17 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
 
       {tab === "claude" && (
         <>
-          <ClaudeAi ai={aiPublic} models={AI_MODELS.map((m) => ({ ...m }))} />
-          {aiPublic && usage && <AiCosts usage={usage} mainModel={aiPublic.model} fastModel={aiPublic.fastModel} models={AI_MODELS.map((m) => ({ ...m }))} />}
+          <ClaudeAi accounts={aiPublic} />
+          {usage && (
+            <AiCosts
+              usage={usage}
+              main={{ accountId: mainAccount, model: mainModel }}
+              fast={{ accountId: fastAccount, model: fastModel }}
+              fallback={ai?.fallback ?? true}
+              accounts={aiRows.map((a) => ({ id: a.id, label: a.label, disabled: a.disabled }))}
+              models={AI_MODELS.map((m) => ({ ...m }))}
+            />
+          )}
         </>
       )}
     </div>
